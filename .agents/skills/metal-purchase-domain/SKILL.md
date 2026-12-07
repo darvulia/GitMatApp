@@ -1,45 +1,92 @@
 ---
 name: metal-purchase-domain
 description: >-
-  Use this skill when implementing or modifying metal purchase calculations, dirt waste
-  (merma por tierra) deductions, quality grade pricing, or financial/weight summary reports
-  in MatApp.
+  Use this skill when implementing or modifying metal purchase ticket calculations,
+  tare and shrinkage (merma porcentual o fija) deductions, price list cloning/defaults,
+  immediate payment rules, single cash register cuts, inventory negative-balance warnings,
+  or foundry delivery cutoffs in MatApp MVP v1.0.
 ---
 
-# Metal Purchase & Dirt Waste Domain Skill
+# MatApp Business Domain Skill (MVP v1.0)
 
-Este skill gobierna las reglas de negocio de compra de metales (**Acero, Bronce, Cobre, Aluminio**), cálculo de merma por tierra y liquidación financiera en **MatApp**.
-
----
-
-## 1. Fórmulas Matemáticas Invariantes (`PurchaseCalculation`)
-
-Toda lógica de cálculo debe residir o delegar en `lib/features/purchases/domain/entities/purchase_entity.dart`:
-
-1. **Peso Neto (`netWeightKg`)**:
-   $$\text{netWeightKg} = \text{grossWeightKg} - \text{dirtWeightKg}$$
-2. **Porcentaje de Merma por Tierra (`wastePercentage`)**:
-   $$\text{wastePercentage} = \left(\frac{\text{dirtWeightKg}}{\text{grossWeightKg}}\right) \times 100$$
-3. **Importe Total a Pagar (`totalPaid`)**:
-   $$\text{totalPaid} = \text{netWeightKg} \times \text{pricePerKg}$$
-4. **Costo Equivalente de Tierra Descontada (`dirtValueDiscounted`)**:
-   $$\text{dirtValueDiscounted} = \text{dirtWeightKg} \times \text{pricePerKg}$$
+Este skill gobierna todas las reglas de negocio, fórmulas aritméticas exactas e invariantes operativas del MVP v1.0 de **MatApp** (`docs/mvp-v1-spec.md`). Ninguna regla de cálculo debe vivir directamente dentro de widgets de Flutter.
 
 ---
 
-## 2. Reglas de Validación y Casos Borde
+## 1. Decisiones Inmutables del Dominio
 
-1. **Pesos Inválidos**:
-   - Si `grossWeightKg <= 0`: Rechazar con `ValidationFailure('El peso bruto debe ser mayor a 0 kg')`.
-   - Si `dirtWeightKg < 0`: Rechazar con `ValidationFailure('La merma de tierra no puede ser negativa')`.
-   - Si `dirtWeightKg >= grossWeightKg`: Rechazar con `ValidationFailure('La merma de tierra no puede ser igual o mayor al peso bruto')`.
-2. **Precio Inválido**:
-   - Si `pricePerKg <= 0`: Rechazar con `ValidationFailure('El precio por kilogramo debe ser mayor a $0.00')`.
-3. **Sugerencia Automática por Calidad**:
-   - Al seleccionar un grado de calidad (`QualityGrade`), el formulario debe prellenar automáticamente `pricePerKg` con `grade.defaultPricePerKg` y mostrar como referencia visual la merma típica (`grade.typicalDirtPercent`), permitiendo al operador ajustarlos manualmente según la inspección física del lote.
+1. **Redondeo Comercial (`none`)**:
+   - **PROHIBIDO** redondear totales a múltiplos de \$0.50, \$1.00 u otros importes comerciales.
+   - Prohibido agregar ajustes de redondeo (`rounding_adjustment_amount`).
+   - El importe final se conserva exacto a **dos decimales** (`cents`), idéntico en ticket, pago y egreso de caja. Ejemplo: `95.06 kg × $150.00/kg = $14,259.00` (`1425900` centavos).
+2. **Pago Inmediato (`immediate`)**:
+   - Toda compra confirmada exige método de pago (`CASH` o `SPEI_TRANSFER`). **Prohibido** crédito (`CREDIT`) o saldo pendiente.
+   - Al confirmar, el ticket pasa a `PAID`, registra `paid_at`, crea un egreso `OUTFLOW` en la caja única y registra entradas `PURCHASE_IN` en inventario dentro de una sola transacción.
+   - Estados válidos del ticket: `DRAFT`, `PAID`, `CANCELLED`.
+   - **Prohibido borrar físicamente** compras pagadas; cancelar cambia estado a `CANCELLED` y genera movimientos inversos en caja e inventario.
+3. **Inventario Insuficiente (`warning`)**:
+   - Fórmula de existencia por material: `existencia_grams = entradas - salidas + ajustes_netos`.
+   - Si una salida o entrega supera la existencia actual, **no se bloquea**: el dominio debe devolver una alerta informativa (`InventoryInsufficientWarning`) con existencia actual, cantidad solicitada y saldo negativo resultante, permitiendo confirmar.
+4. **Precisión Entera (Cero `double` como fuente de verdad)**:
+   - Pesos en **gramos** (`int`, `1 kg = 1000 g`).
+   - Dinero en **centavos** (`int`, `$1.00 MXN = 100 cents`).
+   - Porcentajes en **puntos base** (`int`, `1.00% = 100 bp`, `100% = 10000 bp`).
 
 ---
 
-## 3. Verificación Obligatoria
-- Todo cambio en `PurchaseCalculation` o casos de uso de compra/merma debe ir acompañado de pruebas unitarias en `test/purchase_calculation_test.dart`.
-- Ejecuta `C:\dev\flutter\bin\flutter.bat test` y confirma que todos los casos borde pasen al 100%.
+## 2. Fórmulas Exactas de Pesaje, Tara y Merma
+
+Para cada renglón del ticket (`purchase_ticket_items`):
+
+1. **Peso después de Tara**:
+   $$\text{weightAfterTareGrams} = \text{grossWeightGrams} - \text{tareWeightGrams}$$
+2. **Cálculo de Merma (`shrinkage_type`)**:
+   - Si es `PERCENT` (`shrinkagePctBasisPoints`):
+     $$\text{shrinkageWeightGrams} = \text{round}\left(\frac{\text{weightAfterTareGrams} \times \text{shrinkagePctBasisPoints}}{10000}\right)$$
+   - Si es `FIXED`:
+     $$\text{shrinkageWeightGrams} = \text{capturedShrinkageGrams}$$
+3. **Peso Neto**:
+   $$\text{netWeightGrams} = \text{weightAfterTareGrams} - \text{shrinkageWeightGrams}$$
+4. **Importe del Detalle (en centavos exactos a 2 decimales)**:
+   $$\text{lineTotalCents} = \text{round}\left(\frac{\text{netWeightGrams} \times \text{pricePerKgCents}}{1000}\right)$$
+5. **Total del Ticket**:
+   $$\text{subtotalCents} = \sum \text{lineTotalCents}, \quad \text{totalPayableCents} = \text{subtotalCents}$$
+
+### Validaciones Obligatorias del Renglón y Ticket
+- `grossWeightGrams > 0` (al confirmar), `tareWeightGrams >= 0`, `shrinkageWeightGrams >= 0`, `pricePerKgCents > 0`.
+- `tareWeightGrams <= grossWeightGrams`.
+- `shrinkageWeightGrams <= weightAfterTareGrams` (`netWeightGrams >= 0`).
+- Todo renglón debe referenciar un `materialId` válido y guardar una **fotografía histórica** de `pricePerKgCents`, `shrinkageType`, `shrinkagePctBasisPoints` y `shrinkageWeightGrams`.
+
+---
+
+## 3. Reglas de Listas de Precios, Caja Única y Entregas a Fundición
+
+### A. Listas de Precios (`price_lists`)
+- Soportar creación desde cero y **clonación** (`cloned_from_id`), copiando todos los `price_list_items` hacia una nueva lista independiente.
+- Garantizar que exista **como máximo una sola lista activa con `is_default = 1`**. Al marcar una nueva lista como predeterminada, desmarcar la anterior en la misma transacción.
+
+### B. Caja Única y Corte Diario (`cash_register` & `cash_cuts`)
+- Una sola caja lógica en el MVP. Todo movimiento monetario (`INFLOW` / `OUTFLOW`) debe cumplir `amountCents > 0`.
+- `expectedBalanceCents = openingBalanceCents + totalInflowsCents - totalOutflowsCents`.
+- `differenceCents = countedCashCents - expectedBalanceCents`.
+- La diferencia de arqueo queda registrada en `cash_cuts` sin alterar retroactivamente movimientos previos. Corte 100% manual (sin corte automático a medianoche).
+
+### C. Cortes de Entrega a Fundición (`delivery_cutoffs` & `delivery_packages`)
+- Tipos de empaque válidos: `SACK` (costal), `BALE` (atado/paca), `DRUM` (tambor), `CUBE` (cubo).
+- Paquetes limpios con `0%` de merma (`shrinkage_pct_basis_points = 0`) y destino en texto libre (`destination_name`).
+- Al pasar a `CONFIRMED`, genera movimientos `DELIVERY_OUT` por paquete y manifiesto PDF/imprimible **sin código QR**.
+
+---
+
+## 4. Folios Transaccionales
+- Compras: `CMP-YYYYMMDD-####`
+- Entregas: `ENT-YYYYMMDD-####`
+- Cortes de caja: `CAJ-YYYYMMDD-####`
+- Listas de precios: `LST-####`
+
+---
+
+## 5. Verificación Obligatoria
+- Agrega o actualiza pruebas unitarias en `test/` validando cálculos en gramos/centavos, redondeo `none`, merma porcentual vs. fija, prohibición de crédito, alerta de inventario negativo y arqueo de caja.
+- Ejecuta `C:\dev\flutter\bin\flutter.bat test` y confirma `All tests passed!`.

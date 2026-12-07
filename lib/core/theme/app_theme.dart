@@ -29,41 +29,61 @@ class AppTheme {
         displayLarge: TextStyle(
           color: AppColors.brandDark,
           fontWeight: FontWeight.w800,
-          fontSize: 32,
+          fontSize: 34,
         ),
         headlineLarge: TextStyle(
           color: AppColors.brandDark,
           fontWeight: FontWeight.w700,
-          fontSize: 26,
+          fontSize: 28,
         ),
         headlineMedium: TextStyle(
           color: AppColors.brandDark,
           fontWeight: FontWeight.w700,
-          fontSize: 20,
+          fontSize: 22,
         ),
         titleLarge: TextStyle(
           color: AppColors.brandDark,
           fontWeight: FontWeight.w700,
-          fontSize: 18,
+          fontSize: 20,
         ),
         titleMedium: TextStyle(
+          color: AppColors.brandDark,
+          fontWeight: FontWeight.w600,
+          fontSize: 17,
+        ),
+        titleSmall: TextStyle(
           color: AppColors.brandDark,
           fontWeight: FontWeight.w600,
           fontSize: 15,
         ),
         bodyLarge: TextStyle(
           color: AppColors.brandDark,
-          fontSize: 14,
+          fontSize: 16,
           fontWeight: FontWeight.w500,
         ),
         bodyMedium: TextStyle(
           color: AppColors.brandMuted,
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
+        ),
+        bodySmall: TextStyle(
+          color: AppColors.brandMuted,
           fontSize: 13,
           fontWeight: FontWeight.w400,
         ),
+        labelLarge: TextStyle(
+          color: AppColors.brandDark,
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+        ),
+        labelMedium: TextStyle(
+          color: AppColors.brandMuted,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
         labelSmall: TextStyle(
           color: AppColors.brandMuted,
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.8,
         ),
@@ -75,8 +95,8 @@ class AppTheme {
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: AppColors.brandDark,
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
         ),
       ),
       cardTheme: CardThemeData(
@@ -90,8 +110,8 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.surfaceWarm,
-        labelStyle: const TextStyle(color: AppColors.brandMuted, fontSize: 13),
-        hintStyle: const TextStyle(color: AppColors.textDisabled, fontSize: 13),
+        labelStyle: const TextStyle(color: AppColors.brandMuted, fontSize: 14, fontWeight: FontWeight.w600),
+        hintStyle: const TextStyle(color: AppColors.textDisabled, fontSize: 14),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -115,7 +135,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           textStyle: const TextStyle(
             fontWeight: FontWeight.w700,
-            fontSize: 13,
+            fontSize: 15,
             letterSpacing: 0.8,
           ),
         ),

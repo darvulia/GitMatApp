@@ -77,19 +77,19 @@ class WasteListScreen extends ConsumerWidget {
                         children: [
                           const Text(
                             'Merma Total Descontada',
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w600),
                           ),
                           Text(
                             '${NumberFormatter.formatNumber(totalWasteKg)} kg descartados',
                             style: const TextStyle(
                               color: AppColors.waste,
                               fontWeight: FontWeight.bold,
-                              fontSize: 18,
+                              fontSize: 22,
                             ),
                           ),
                           Text(
                             'En ${wasteItems.length} lotes con impurezas / tierra',
-                            style: const TextStyle(color: AppColors.textDisabled, fontSize: 11),
+                            style: const TextStyle(color: AppColors.textDisabled, fontSize: 13),
                           ),
                         ],
                       ),
@@ -103,7 +103,7 @@ class WasteListScreen extends ConsumerWidget {
                 'LOTES CON IMPUREZAS DETECTADAS',
                 style: TextStyle(
                   color: AppColors.textSecondary,
-                  fontSize: 12,
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.5,
                 ),

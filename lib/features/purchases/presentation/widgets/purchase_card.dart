@@ -61,7 +61,7 @@ class PurchaseCard extends StatelessWidget {
                       style: TextStyle(
                         color: materialColor,
                         fontWeight: FontWeight.bold,
-                        fontSize: 12,
+                        fontSize: 13,
                         letterSpacing: 0.5,
                       ),
                     ),
@@ -77,8 +77,8 @@ class PurchaseCard extends StatelessWidget {
                       'Calidad: ${purchase.quality.displayName}',
                       style: const TextStyle(
                         color: AppColors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -87,7 +87,7 @@ class PurchaseCard extends StatelessWidget {
                     DateFormatter.formatDate(purchase.purchaseDate),
                     style: const TextStyle(
                       color: AppColors.textDisabled,
-                      fontSize: 12,
+                      fontSize: 13,
                     ),
                   ),
                 ],
@@ -145,7 +145,8 @@ class PurchaseCard extends StatelessWidget {
                         'Total pagado',
                         style: TextStyle(
                           color: AppColors.textSecondary.withValues(alpha: 0.8),
-                          fontSize: 11,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                       Text(
@@ -153,14 +154,15 @@ class PurchaseCard extends StatelessWidget {
                         style: const TextStyle(
                           color: AppColors.secondary,
                           fontWeight: FontWeight.bold,
-                          fontSize: 18,
+                          fontSize: 20,
                         ),
                       ),
                       Text(
                         '${NumberFormatter.formatCurrency(purchase.unitPrice)} / ${purchase.unit.symbol}',
                         style: const TextStyle(
                           color: AppColors.textDisabled,
-                          fontSize: 11,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
@@ -170,15 +172,15 @@ class PurchaseCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.person_outline, size: 14, color: AppColors.textSecondary),
+                          const Icon(Icons.person_outline, size: 16, color: AppColors.textSecondary),
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
                               purchase.supplierName!,
                               style: const TextStyle(
                                 color: AppColors.textSecondary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -213,8 +215,8 @@ class PurchaseCard extends StatelessWidget {
           label,
           style: const TextStyle(
             color: AppColors.textDisabled,
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
           ),
           textAlign: TextAlign.center,
         ),
@@ -224,7 +226,7 @@ class PurchaseCard extends StatelessWidget {
           style: TextStyle(
             color: color,
             fontWeight: FontWeight.bold,
-            fontSize: 13,
+            fontSize: 15,
           ),
           textAlign: TextAlign.center,
         ),

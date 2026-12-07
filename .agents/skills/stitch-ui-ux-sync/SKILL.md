@@ -2,58 +2,68 @@
 name: stitch-ui-ux-sync
 description: >-
   Use this skill whenever creating, updating, or styling Flutter screens, widgets, themes,
-  or UX interactions in MatApp. Synchronizes and translates the UI/UX design from Google Stitch
-  project 6865743278819428915 (Kinetic Amber / Mobile App UI) into 100% offline Flutter code.
+  or UX interactions across the 13 MVP v1.0 screens of MatApp. Synchronizes and translates
+  the UI/UX design from Google Stitch project 6865743278819428915 (Kinetic Amber) into
+  responsive, overflow-free, 100% offline Flutter code.
 ---
 
-# Stitch UI/UX Design & Translation Skill (`6865743278819428915`)
+# Stitch UI/UX Design & Translation Skill (`6865743278819428915` — MVP v1.0)
 
-Este skill guía la creación y actualización de interfaces en **MatApp** basándose estrictamente en el diseño de **Google Stitch Project `6865743278819428915`** (*Screen ID: `80b201ee89ba4a3981a886baebd77f2e` — Mobile App UI & Design System `assets/d708c4059f7548cdb6a1aa8aeb0a9e04` — Kinetic Amber*).
+Este skill guía la creación y actualización de las **13 pantallas del MVP v1.0** de **MatApp** basándose estrictamente en el lenguaje visual de **Google Stitch Project `6865743278819428915`** (*Screens: `80b201ee89ba4a3981a886baebd77f2e` y `f5b29c8bcf4c4fda852f0ea246a74c32` — Dashboard & Inicio Rediseño / Design System `Kinetic Amber`*).
 
 ---
 
 ## 1. Cuándo Activar este Skill
-- Al diseñar o rediseñar cualquier pantalla de MatApp (`Purchases`, `New Purchase`, `Waste/Mermas`, `Reports`, `Materials & Qualities`).
-- Al modificar `lib/core/theme/app_colors.dart` o `lib/core/theme/app_theme.dart`.
-- Al construir componentes reutilizables (tarjetas, inputs, barra de navegación flotante, badges, timelines).
-- Al consultar o sincronizar cambios desde el servidor MCP `stitch`.
+- Al diseñar o modificar cualquiera de las 13 pantallas del MVP:
+  1. `Inicio / Resumen` (Caja única, CTA Nueva Compra, KPIs, Acopio/Entregas, Materiales, Últimos tickets)
+  2. `Catálogos` (Clasificaciones, Materiales, Vendedores, Compradores)
+  3. `Materiales` (Alta/edición, clasificación y merma predeterminada)
+  4. `Listas de Precios` (Listado, crear, clonar, editar y marcar única predeterminada)
+  5. `Nueva Compra` (Vendedor, lista de precios, multi-pesaje con tara y merma `%` o `kg`, importe exacto a 2 decimales sin redondeo y pago inmediato `CASH` / `SPEI_TRANSFER`)
+  6. `Detalle de Compra` (Ticket `CMP-...`, estado `PAID`/`CANCELLED`, fotografía histórica y reversión)
+  7. `Inventario` (Existencias por material con saldos negativos destacados, historial y ajustes)
+  8. `Nueva Entrega` (Destino libre, comprador opcional, paquetes `Costal`/`Paca`/`Tambor`/`Cubo` con `0%` merma y diálogo de advertencia `warning` no bloqueante si deja inventario negativo)
+  9. `Cortes de Entrega` (Historial `ENT-...` y vista/exportación de manifiesto imprimible **sin QR**)
+  10. `Caja Única` (Saldo inicial, ingresos, gastos con importe `> 0`, saldo esperado)
+  11. `Corte de Caja` (Resumen diario `CAJ-...`, captura de efectivo contado y diferencia de arqueo)
+  12. `Reportes` (Compras por periodo/vendedor/material, merma, inventario, entregas y caja)
+  13. `Configuración y Respaldo` (Estado/fecha del último respaldo, exportar respaldo manual y restaurar con validación)
+- Al editar `lib/core/theme/app_colors.dart`, `lib/core/theme/app_theme.dart` o widgets compartidos.
 
 ---
 
 ## 2. Procedimiento Paso a Paso
 
-### Paso 1: Consultar la Especificación Local o vía Stitch MCP
-1. Revisa la referencia local completa de tokens y estructura HTML extraída del proyecto `6865743278819428915` en:
+### Paso 1: Consultar Referencias Locales o Stitch MCP
+1. Revisa los tokens y ejemplos base en:
    - [stitch-6865743278819428915-tokens.md](./references/stitch-6865743278819428915-tokens.md)
    - [kinetic_amber_widgets.dart](./examples/kinetic_amber_widgets.dart)
-2. Si el usuario solicita sincronizar nuevos cambios desde Google Stitch en vivo, utiliza el servidor MCP `stitch` con:
-   - `get_project` (`name: "projects/6865743278819428915"`)
-   - `get_screen` (`name: "projects/6865743278819428915/screens/80b201ee89ba4a3981a886baebd77f2e"`)
+2. Si el usuario pide sincronizar una pantalla específica desde Google Stitch, consulta el servidor MCP `stitch` (`projects/6865743278819428915`).
 
-### Paso 2: Aplicar la Paleta y Geometría "Kinetic Amber"
-Asegúrate de que todo widget utilice los tokens exactos del proyecto `6865743278819428915`:
+### Paso 2: Aplicar Paleta y Geometría "Kinetic Amber"
 - **Fondo del Scaffold**: `Color(0xFFFFFDF8)` (`#FFFDF8`)
-- **Tarjetas Principales**: `Color(0xFFFFFFFF)` con `BorderRadius.circular(24)`, borde `1px solid Color(0xFFFEF3C7)` y sombra suave `BoxShadow(color: Color(0x121D2B4F), blurRadius: 24, offset: Offset(0, 8), spreadRadius: -4)`.
-- **Contenedores de Input Cálidos**: `Color(0xFFFFFBF3)` con `BorderRadius.circular(16)`, borde `1px solid Color(0xFFFDE68A)`, micro-etiqueta en mayúsculas `10px` (`Color(0xFF7E889B)`, `FontWeight.w700`) y valor/input en `Color(0xFF1D2B4F)` (`FontWeight.w600`).
-- **Botón Principal (CTA)**: Fondo `Color(0xFF1D2B4F)` (`#1D2B4F`), texto blanco en mayúsculas (`12px-13px`, `FontWeight.w700`, `letterSpacing: 0.8`), ícono de acción en `Color(0xFFF4B23E)` (`#F4B23E`), `BorderRadius.circular(16)`.
-- **Barra de Navegación Inferior Flotante**:
-  - Contenedor flotante con `margin: EdgeInsets.fromLTRB(20, 0, 20, 16)`, fondo `Color(0xFFF4B23E)`, `BorderRadius.circular(24)`, borde `Color(0xFFFCD34D)`, sombra `BoxShadow(color: Color(0x26F4B23E), blurRadius: 20, offset: Offset(0, -4))`.
-  - Botón central elevado (`-24px`) circular `48x48`, fondo `Color(0xFF1D2B4F)`, borde `2px solid Color(0xFFF4B23E)`, ícono `+` en `Color(0xFFF4B23E)`.
+- **Tarjetas Claras**: `Color(0xFFFFFFFF)`, `BorderRadius.circular(24)`, borde `1px solid Color(0xFFFEF3C7)`, sombra `AppShadows.soft`.
+- **Tarjetas Marinas Destacadas (Caja Única / Lote de Entrega)**: Degradado `#1D2B4F` $\rightarrow$ `#172342`, `BorderRadius.circular(24)` o `28`, acentos `#F4B23E`, sombra `AppShadows.cardDark`.
+- **Inputs Cálidos (`Warm Inputs`)**: `Color(0xFFFFFBF3)`, `BorderRadius.circular(16)`, borde `1px solid Color(0xFFFDE68A)`, etiqueta superior `UPPERCASE` `10px` (`#7E889B`, `w700`) y valor `#1D2B4F` (`w600`).
+- **Badges de Advertencia / Inventario Negativo**:
+  - Advertencia no bloqueante (`warning`): Fondo `#FFFBEB`, borde `#FDE68A`, texto/ícono `#D97706`.
+  - Existencia negativa o cancelado: Fondo `#FEF2F2`, texto `#BA1A1A`, altamente visible.
+- **Barra de Navegación Inferior Flotante (`FloatingAmberBottomNav`)**:
+  - **Obligatoria en todas las pantallas principales**: Cápsula flotante redondeada en las **4 esquinas** (`BorderRadius.circular(30)`), nunca pegada a los bordes (`padding: EdgeInsets.fromLTRB(18, 0, 18, 12)` dentro de `SafeArea(top: false)`), fondo `#F4B23E`, borde `#FCD34D` y resplandor ámbar suave alrededor (`Scaffold(extendBody: true)`).
+  - **5 ítems exactos**: `Inicio` (`home`), `Admin` (`dashboard` mosaico de 4 bloques asimétricos), botón central elevado `+` (`54x54`, `top: -14`, fondo `#141E38`, borde `2.5px solid #F4B23E`, ícono `+` en `#F4B23E`), `Precios` (`sell`) y `Balance` (`account_balance_wallet`).
+  - **Indicador Activo**: Ícono relleno en `#141E38`, texto `w800` y punto circular sólido `#141E38` (`5.5x5.5`) debajo del nombre; pestañas inactivas con ícono de contorno (`outlined`), peso `w600` y sin punto inferior.
 
-### Paso 3: Reglas de Adaptación UX al Dominio de Metales (100% Offline)
-Adapta cada bloque estructural del diseño `6865743278819428915` al flujo de compra de metales:
-1. **`UserProfileHeader`** $\rightarrow$ Muestra el estado operativo del patio (`PATIO DE METALES • OFFLINE`), título de la vista (`MatApp Operaciones`) y botón de acceso rápido/resumen del día con indicador activo.
-2. **`ServiceCategoriesGrid` (4 botones rápidos)** $\rightarrow$ Filtros rápidos por metal (`Cobre`, `Bronce`, `Aluminio`, `Acero`) o accesos directos (`Nueva Compra`, `Mermas`, `Precios`, `Reportes`) con el ítem activo en `#1D2B4F` + `#F4B23E` y los demás en `#F4B23E` al 15%.
-3. **`BookingSearchCard` (Tarjeta de formulario cálido)** $\rightarrow$ Formulario interactivo de **Registro / Simulador de Compra y Pesaje** con campos `#FFFBF3` para *Material/Calidad*, *Peso Bruto (kg)*, *Merma de Tierra (kg)*, sub-tarjetas en 2 columnas para *Fecha* y *Precio/kg*, y botón CTA `#1D2B4F` con flecha `#F4B23E`.
-4. **`ActiveTrackingSection` (Tarjeta con Timeline de 3 puntos)** $\rightarrow$ Tarjetas de compras registradas donde la línea de tiempo horizontal de 3 nodos muestra visualmente:
-   - **Nodo 1**: `Bruto` (ej. `100.0 kg`)
-   - **Nodo 2**: `Tierra/Merma` (ej. `-5.0 kg / 5%`)
-   - **Nodo 3**: `Neto` (ej. `95.0 kg`)
-   - **Footer**: Iniciales del metal/calidad en círculo `#FEF3C7`, nombre del proveedor/calidad y badge con el **Total Liquidado** en `#FFFBEB` / `#D69121`.
+### Paso 3: Reglas Anti-Overflow y UX de Patio
+1. **Protección contra `RenderFlex overflowed`**:
+   - En todo `Row`, envuelve títulos, nombres de vendedores/materiales y subtítulos en `Expanded` o `Flexible` con `maxLines: 1, overflow: TextOverflow.ellipsis`.
+   - En tarjetas KPI o columnas estrechas, envuelve cifras monetarias y pesos en `FittedBox(fit: BoxFit.scaleDown)`.
+   - Asegura `padding: EdgeInsets.only(bottom: 130)` en listas desplazables que convivan con la barra inferior flotante.
+2. **Restricciones Visuales del MVP**:
+   - **NO** diseñar pantallas de login, selector de sucursal, selector de turno/múltiples cajas, pagos a crédito, ajustes de redondeo comercial ni códigos QR en manifiestos.
 
 ---
 
 ## 3. Verificación Obligatoria
-1. Verifica que **ningún** widget use recursos de red (`Image.network`, fuentes remotas).
-2. Verifica que no existan desbordamientos (`RenderFlex overflow`) en pantallas de `390x844` o `414x896` usando `SingleChildScrollView` / `ListView` con padding inferior suficiente (`bottom: 100`) para que la barra flotante no oculte contenido.
-3. Ejecuta `flutter analyze` para confirmar `0 issues`.
+1. Confirmar cero recursos de red (`Image.network`, fuentes remotas).
+2. Confirmar que todos los importes monetarios provengan de centavos formateados exactamente a 2 decimales (`NumberFormatter`).
+3. Ejecutar `C:\dev\flutter\bin\flutter.bat analyze` (`0 issues`) y validar con el skill `flutter-ux-verification`.

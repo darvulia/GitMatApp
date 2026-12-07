@@ -1,48 +1,88 @@
 ---
 name: offline-drift-persistence
 description: >-
-  Use this skill when creating, modifying, querying, or migrating local SQLite tables,
-  DAOs, seed data, or repositories in MatApp using Drift. Ensures 100% offline data
-  integrity and proper code generation.
+  Use this skill when creating, modifying, querying, migrating, or backing up/restoring
+  local SQLite tables, DAOs, seed data, atomic transactions, or repositories in MatApp
+  MVP v1.0 using Drift.
 ---
 
-# Offline Drift Persistence Skill
+# Offline Drift Persistence & Manual Backup Skill (MVP v1.0)
 
-Este skill define el procedimiento exacto para trabajar con la base de datos **SQLite 100% Offline** de MatApp mediante **Drift** (`lib/database/app_database.dart`).
-
----
-
-## 1. Esquema Base de MatApp
-La base de datos local consta de 3 tablas relacionales principales:
-1. **`MaterialsTable` (`materials`)**:
-   - `id`, `code` (`COPPER`, `BRONZE`, `ALUMINUM`, `STEEL`), `name`, `description`, `colorHex`, `isActive`, `createdAt`.
-2. **`QualityGradesTable` (`quality_grades`)**:
-   - `id`, `materialId` (FK $\rightarrow$ `materials.id`), `name` (ej. *Cobre Primera*, *Bronce Limpio*), `defaultPricePerKg`, `typicalDirtPercent`, `description`, `isActive`.
-3. **`PurchasesTable` (`purchases`)**:
-   - `id`, `folio`, `materialId` (FK), `qualityGradeId` (FK), `supplierName`, `grossWeightKg`, `dirtWeightKg`, `netWeightKg`, `wastePercentage`, `pricePerKg`, `totalPaid`, `notes`, `purchasedAt`.
+Este skill define el modelo de datos oficial, las reglas transaccionales y el flujo de respaldo/restauración manual para la base de datos **SQLite 100% Offline** de MatApp mediante **Drift** (`lib/database/app_database.dart`), alineado con `docs/mvp-v1-spec.md`.
 
 ---
 
-## 2. Procedimiento para Modificar o Agregar Consultas / Tablas
+## 1. Principios de Almacenamiento en SQLite
 
-### Paso 1: Edición de `lib/database/app_database.dart`
-- Mantén todas las columnas tipadas (`RealColumn`, `IntColumn`, `TextColumn`, `BoolColumn`, `DateTimeColumn`).
-- Si agregas una tabla o columna nueva:
-  1. Incrementa `schemaVersion` en `AppDatabase`.
-  2. Agrega la migración correspondiente en `MigrationStrategy.onUpgrade` usando `Migrator m` (`m.addColumn(...)` o `m.createTable(...)`) para nunca perder datos locales del usuario offline.
-
-### Paso 2: Regeneración de Código Drift (`app_database.g.dart`)
-Ejecuta siempre el generador de código con la ruta del SDK de Flutter configurada:
-```powershell
-C:\dev\flutter\bin\dart.bat run build_runner build --delete-conflicting-outputs
-```
-
-### Paso 3: Consultas Reactivas (`Stream`)
-- Para cualquier listado o tarjeta de métricas en la UI, expón un método `Stream<List<...>> watch...()` en `AppDatabase` haciendo `join` entre `purchases`, `materials` y `qualityGrades`.
-- Esto garantiza que al registrar una compra o ajustar un precio por kilogramo, todas las pantallas se actualicen automáticamente sin conexión.
+1. **Claves Foráneas Activas**: En `beforeOpen`, ejecutar siempre `await customStatement('PRAGMA foreign_keys = ON');`.
+2. **Convención de Nombres y Tipos**:
+   - Nombres de tablas y columnas en `snake_case`.
+   - Llaves primarias `id TEXT PRIMARY KEY` (UUID v4).
+   - **Dinero en centavos**: `INTEGER` (`*_cents`), nunca `REAL`.
+   - **Pesos en gramos**: `INTEGER` (`*_grams`), nunca `REAL`.
+   - **Merma porcentual**: `INTEGER` en puntos base (`*_basis_points`, `1% = 100`).
+   - **Fechas**: `TEXT` en formato ISO-8601.
+3. **Cero Borrado Físico Transaccional**: Prohibido ejecutar `DELETE` sobre `purchase_tickets` pagados, `inventory_movements`, `cash_movements`, `cash_cuts` o `delivery_cutoffs` confirmados.
 
 ---
 
-## 3. Verificación Obligatoria
-1. Verifica que `lib/database/app_database.g.dart` se haya generado sin errores.
-2. Ejecuta `C:\dev\flutter\bin\flutter.bat test` para validar la integridad de las consultas y repositorios.
+## 2. Esquema Oficial del MVP v1.0 (14 Tablas)
+
+### 2.1 Catálogos
+1. **`material_classifications`**: `id`, `name`, `description`, `is_active` (default 1), `created_at`, `updated_at`.
+2. **`materials`**: `id`, `classification_id` (FK), `code` (UNIQUE NULL), `name`, `description`, `default_shrinkage_pct`, `is_active` (default 1), `created_at`, `updated_at`.
+3. **`sellers`**: `id`, `name`, `phone`, `notes`, `is_active` (default 1), `created_at`, `updated_at`.
+4. **`buyers`**: `id`, `name`, `phone`, `notes`, `is_active` (default 1), `created_at`, `updated_at`.
+
+### 2.2 Listas de Precios
+5. **`price_lists`**: `id`, `name`, `description`, `cloned_from_id` (FK self NULL), `is_default` (default 0), `is_active` (default 1), `created_at`, `updated_at`. *(Garantizar transaccionalmente una sola lista activa con `is_default = 1`)*.
+6. **`price_list_items`**: `id`, `price_list_id` (FK), `material_id` (FK), `price_per_kg_cents` (`INTEGER`), `created_at`, `updated_at`. Restricción `UNIQUE(price_list_id, material_id)`.
+
+### 2.3 Compras (Sin `rounding_adjustment_amount` ni `CREDIT`)
+7. **`purchase_tickets`**: `id`, `folio` (`UNIQUE`, `CMP-YYYYMMDD-####`), `seller_id` (FK), `price_list_id` (FK NULL), `purchase_date`, `subtotal_cents`, `total_payable_cents`, `payment_method` (`CASH` | `SPEI_TRANSFER`), `payment_reference`, `status` (`DRAFT` | `PAID` | `CANCELLED`), `notes`, `created_at`, `paid_at`, `cancelled_at`.
+8. **`purchase_ticket_items`**: `id`, `purchase_ticket_id` (FK), `material_id` (FK), `gross_weight_grams`, `tare_weight_grams` (default 0), `shrinkage_type` (`PERCENT` | `FIXED`), `shrinkage_pct_basis_points`, `shrinkage_weight_grams` (default 0), `net_weight_grams`, `price_per_kg_cents`, `line_total_cents`, `quality_notes`, `created_at`.
+
+### 2.4 Inventario
+9. **`inventory_movements`**: `id`, `material_id` (FK), `movement_type` (`PURCHASE_IN` | `DELIVERY_OUT` | `ADJUSTMENT_IN` | `ADJUSTMENT_OUT` | `CANCELLATION_IN` | `CANCELLATION_OUT`), `quantity_grams` (`CHECK > 0`), `reference_type`, `reference_id`, `notes`, `created_at`.
+   - *Consulta de existencia*: `SUM(CASE WHEN movement_type IN ('PURCHASE_IN','ADJUSTMENT_IN','CANCELLATION_IN') THEN quantity_grams ELSE -quantity_grams END)`. Puede ser negativa (`warning`).
+
+### 2.5 Caja Única y Cortes
+10. **`cash_register`**: `id`, `opening_balance_cents`, `opened_at`, `is_open` (default 1), `closed_at`, `created_at`.
+11. **`cash_movement_categories`**: `id`, `name`, `direction` (`INFLOW` | `OUTFLOW`), `is_active` (default 1).
+12. **`cash_movements`**: `id`, `cash_register_id` (FK), `category_id` (FK NULL), `direction` (`INFLOW` | `OUTFLOW`), `amount_cents` (`CHECK > 0`), `payment_method` (` NULL` | `CASH` | `SPEI_TRANSFER`), `reference_type`, `reference_id`, `description`, `movement_at`, `created_at`.
+13. **`cash_cuts`**: `id`, `folio` (`UNIQUE`, `CAJ-YYYYMMDD-####`), `cash_register_id` (FK), `cut_date`, `opening_balance_cents`, `total_inflows_cents`, `total_outflows_cents`, `expected_balance_cents`, `counted_cash_cents`, `difference_cents`, `notes`, `created_at`.
+
+### 2.6 Cortes de Entrega y Respaldo
+14. **`delivery_cutoffs`**: `id`, `folio` (`UNIQUE`, `ENT-YYYYMMDD-####`), `buyer_id` (FK NULL), `destination_name`, `delivery_date`, `status` (`DRAFT` | `CONFIRMED` | `CANCELLED`), `notes`, `created_at`, `confirmed_at`.
+15. **`delivery_packages`**: `id`, `delivery_cutoff_id` (FK), `material_id` (FK), `package_type` (`SACK` | `BALE` | `DRUM` | `CUBE`), `package_count` (default 1), `net_weight_grams`, `shrinkage_pct_basis_points` (default 0), `notes`, `created_at`.
+16. **`backup_history`** *(opcional recomendada)*: `id`, `file_name`, `created_at`, `file_size_bytes`, `status` (`SUCCESS` | `FAILED`), `notes`.
+
+---
+
+## 3. Patrones Transaccionales Obligatorios en Drift
+
+1. **Confirmar Compra (`transaction`)**:
+   - Validar ticket y líneas $\rightarrow$ Generar folio `CMP-YYYYMMDD-####` $\rightarrow$ Insertar `purchase_tickets` (`PAID`) y `purchase_ticket_items` $\rightarrow$ Insertar `cash_movements` (`OUTFLOW`, `reference_type: 'PURCHASE_TICKET'`) $\rightarrow$ Insertar `inventory_movements` (`PURCHASE_IN` por ítem). Si falla un paso, Drift hace rollback completo.
+2. **Cancelar Compra Pagada (`transaction`)**:
+   - Marcar `purchase_tickets.status = 'CANCELLED'` y `cancelled_at` $\rightarrow$ Insertar `cash_movements` (`INFLOW` de reversión) $\rightarrow$ Insertar `inventory_movements` (`CANCELLATION_OUT` por ítem).
+3. **Confirmar Corte de Entrega (`transaction`)**:
+   - Generar folio `ENT-YYYYMMDD-####` $\rightarrow$ Guardar `delivery_cutoffs` (`CONFIRMED`) y `delivery_packages` $\rightarrow$ Insertar `inventory_movements` (`DELIVERY_OUT` por paquete).
+
+---
+
+## 4. Respaldo y Restauración Manual (`manual`)
+
+- **Exportar Respaldo**: Ejecutar `VACUUM INTO '<target_path>'` o asegurar checkpoint de WAL (`PRAGMA wal_checkpoint(FULL)`) antes de copiar el archivo hacia la ruta elegida manualmente por el usuario, registrando el resultado en `backup_history`.
+- **Restaurar Respaldo**:
+  1. Abrir el archivo candidato en modo solo lectura temporal y verificar `PRAGMA integrity_check;`, existencia de tablas requeridas y `PRAGMA user_version` (`schemaVersion` compatible).
+  2. Crear copia temporal de seguridad de la BD actual.
+  3. Cerrar `AppDatabase`, reemplazar el archivo local, reabrir la conexión e invalidar providers de Riverpod. Ante fallo, restituir la copia previa automáticamente.
+
+---
+
+## 5. Regeneración y Verificación
+1. Tras editar tablas o migraciones (`schemaVersion` + `onUpgrade`), ejecuta:
+   ```powershell
+   C:\dev\flutter\bin\dart.bat run build_runner build --delete-conflicting-outputs
+   ```
+2. Ejecuta `C:\dev\flutter\bin\flutter.bat analyze` y `C:\dev\flutter\bin\flutter.bat test` (incluyendo pruebas con `NativeDatabase.memory()` para transacciones y rollbacks).

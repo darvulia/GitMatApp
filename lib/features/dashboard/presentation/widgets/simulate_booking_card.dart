@@ -76,9 +76,9 @@ class _SimulateBookingCardState extends State<SimulateBookingCard> {
                     const SizedBox(width: 8),
                     const Flexible(
                       child: Text(
-                        'Simulador de Compra & Pesaje',
+                        'Simulador de Compra',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 16,
                           fontWeight: FontWeight.w800,
                           color: AppColors.brandDark,
                         ),

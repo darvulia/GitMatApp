@@ -82,7 +82,7 @@ class ReportsScreen extends ConsumerWidget {
                       'BALANCE GENERAL DE COMPRAS',
                       style: TextStyle(
                         color: AppColors.textSecondary,
-                        fontSize: 11,
+                        fontSize: 13,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.5,
                       ),
@@ -92,7 +92,7 @@ class ReportsScreen extends ConsumerWidget {
                       NumberFormatter.formatCurrency(grandTotalSpent),
                       style: const TextStyle(
                         color: AppColors.secondary,
-                        fontSize: 28,
+                        fontSize: 30,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -202,9 +202,9 @@ class ReportsScreen extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: AppColors.textDisabled, fontSize: 11)),
+        Text(label, style: const TextStyle(color: AppColors.textDisabled, fontSize: 13, fontWeight: FontWeight.w600)),
         const SizedBox(height: 2),
-        Text(value, style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
+        Text(value, style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
       ],
     );
   }
@@ -213,11 +213,11 @@ class ReportsScreen extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: AppColors.textDisabled, fontSize: 10)),
+        Text(label, style: const TextStyle(color: AppColors.textDisabled, fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(height: 2),
         Text(
           value,
-          style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13),
+          style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 15),
         ),
       ],
     );

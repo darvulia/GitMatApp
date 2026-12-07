@@ -142,8 +142,8 @@ class _PurchasesListScreenState extends ConsumerState<PurchasesListScreen> {
           label,
           style: const TextStyle(
             color: AppColors.textDisabled,
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 4),
@@ -151,8 +151,8 @@ class _PurchasesListScreenState extends ConsumerState<PurchasesListScreen> {
           value,
           style: TextStyle(
             color: color,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
           ),
         ),
       ],

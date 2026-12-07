@@ -172,8 +172,8 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
               'TIPO DE MATERIAL',
               style: TextStyle(
                 color: AppColors.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
                 letterSpacing: 0.5,
               ),
             ),
@@ -234,7 +234,7 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
                                 color: isSelected
                                     ? Colors.white
                                     : AppColors.textSecondary,
-                                fontSize: 12,
+                                fontSize: 13,
                                 fontWeight: isSelected
                                     ? FontWeight.bold
                                     : FontWeight.normal,
@@ -255,8 +255,8 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
               'CALIDAD DEL MATERIAL',
               style: TextStyle(
                 color: AppColors.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
                 letterSpacing: 0.5,
               ),
             ),
@@ -413,10 +413,13 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Peso Neto Aprovechable:', style: TextStyle(color: AppColors.textSecondary)),
+                      const Text(
+                        'Peso Neto Aprovechable:',
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
                       Text(
                         NumberFormatter.formatWeight(_net, _selectedUnit.symbol),
-                        style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.bold, fontSize: 16),
+                        style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.bold, fontSize: 18),
                       ),
                     ],
                   ),
@@ -425,10 +428,13 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Descuento por Merma/Suciedad:', style: TextStyle(color: AppColors.textSecondary)),
+                        const Text(
+                          'Descuento por Merma/Suciedad:',
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
                         Text(
                           '-${NumberFormatter.formatWeight(_waste, _selectedUnit.symbol)} (${_wastePercentage.toStringAsFixed(1)}%)',
-                          style: const TextStyle(color: AppColors.waste, fontWeight: FontWeight.bold),
+                          style: const TextStyle(color: AppColors.waste, fontWeight: FontWeight.bold, fontSize: 15),
                         ),
                       ],
                     ),
@@ -441,14 +447,14 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
                     children: [
                       const Text(
                         'TOTAL A PAGAR:',
-                        style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
+                        style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w800, fontSize: 16),
                       ),
                       Text(
                         NumberFormatter.formatCurrency(_totalCost),
                         style: const TextStyle(
                           color: AppColors.secondary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 24,
                         ),
                       ),
                     ],
