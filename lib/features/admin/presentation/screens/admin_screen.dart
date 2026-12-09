@@ -1,16 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/constants/material_types.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../database/app_database.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
@@ -23,6 +18,7 @@ import '../widgets/admin_module_tile.dart';
 import 'catalogs_screen.dart';
 import 'delivery_cutoffs_screen.dart';
 import 'finance_control_screen.dart';
+import 'local_backup_screen.dart';
 import 'price_lists_screen.dart';
 
 /// Stream reactivo del catálogo de materiales almacenado en SQLite (`materialsTable`)
@@ -49,8 +45,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
 
   String? _activeToastMessage;
   Timer? _toastTimer;
-  DateTime? _lastManualBackupAt;
-  String? _lastManualBackupPath;
   int _priceListsCount = 2;
 
   @override
@@ -391,7 +385,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                               actionLabel: 'Respaldar',
                               onTap: () {
                                 _triggerModuleToast('Respaldo Manual');
-                                _openManualBackupSheet(context);
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => LocalBackupScreen(
+                                      onNavigateTab: widget.onNavigateTab,
+                                    ),
+                                  ),
+                                );
                               },
                             ),
                           ),
@@ -656,130 +656,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               ),
             ],
           ),
-        );
-      },
-    );
-  }
-
-  // ── 5. Hoja de Respaldo Manual Local SQLite (`manual` — Regla 6.5 MVP) ─────
-  void _openManualBackupSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.surfacePure,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildSheetHandle(),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Respaldo y Restauración Manual (100% Local)',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.brandDarkSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Sin respaldos automáticos ni subida a la nube. Conserva una copia local segura de la base SQLite.',
-                    style: TextStyle(fontSize: 12, color: AppColors.brandMuted),
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceWarm,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.borderWarm),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'ÚLTIMO RESPALDO MANUAL EXITOSO',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.brandMuted,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _lastManualBackupAt != null
-                              ? '${DateFormatter.formatDate(_lastManualBackupAt!)} • ${DateFormatter.formatTime12h(_lastManualBackupAt!)}'
-                              : 'Aún no se ha generado un respaldo en esta sesión',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.brandDarkSurface,
-                          ),
-                        ),
-                        if (_lastManualBackupPath != null) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            _lastManualBackupPath!,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 10.5, color: AppColors.brandMuted),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.brandDarkSurface,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: () async {
-                        final docsDir = await getApplicationDocumentsDirectory();
-                        final sourceDb = File(p.join(docsDir.path, AppConstants.dbName));
-                        final backupsDir = Directory(p.join(docsDir.path, 'backups'));
-                        if (!backupsDir.existsSync()) {
-                          await backupsDir.create(recursive: true);
-                        }
-                        final now = DateTime.now();
-                        final stamp =
-                            '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
-                        final targetPath = p.join(backupsDir.path, 'matapp_backup_$stamp.sqlite');
-
-                        if (sourceDb.existsSync()) {
-                          await sourceDb.copy(targetPath);
-                        }
-                        if (!mounted) return;
-                        setState(() {
-                          _lastManualBackupAt = now;
-                          _lastManualBackupPath = targetPath;
-                        });
-                        setSheetState(() {});
-                      },
-                      icon: const Icon(Icons.save_alt_rounded, color: AppColors.brandYellow, size: 18),
-                      label: const Text(
-                        'CREAR RESPALDO MANUAL AHORA',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.6),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
         );
       },
     );
