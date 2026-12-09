@@ -7,6 +7,7 @@ import '../../../../core/utils/number_formatter.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
 import '../../../purchases/presentation/screens/new_purchase_screen.dart';
+import '../../../purchases/presentation/screens/purchases_history_screen.dart';
 import '../widgets/active_batch_card.dart';
 import '../widgets/cash_fund_card.dart';
 import '../widgets/kpi_metrics_grid.dart';
@@ -231,7 +232,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       // 7. Últimos Pesajes Registrados
                       RecentWeighingsSection(
                         purchases: allPurchases,
-                        onViewHistory: () => widget.onNavigateTab?.call(2),
+                        onViewHistory: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => PurchasesHistoryScreen(
+                                onNavigateTab: widget.onNavigateTab,
+                              ),
+                            ),
+                          );
+                        },
                         onTapItem: (item) => _showTicketDetailSheet(context, item),
                       ),
                     ],
