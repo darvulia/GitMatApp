@@ -184,7 +184,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       NewPurchaseCtaCard(
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(builder: (_) => const NewPurchaseScreen()),
+                            MaterialPageRoute(
+                              builder: (_) => NewPurchaseScreen(
+                                onNavigateTab: widget.onNavigateTab,
+                              ),
+                            ),
                           );
                         },
                       ),

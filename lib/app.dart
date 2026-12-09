@@ -65,7 +65,12 @@ class _MatAppState extends State<MatApp> {
               onTabSelected: (index) => setState(() => _currentIndex = index),
               onAddPressed: () {
                 _navigatorKey.currentState?.push(
-                  MaterialPageRoute(builder: (_) => const NewPurchaseScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => NewPurchaseScreen(
+                      onNavigateTab: (index) =>
+                          setState(() => _currentIndex = index),
+                    ),
+                  ),
                 );
               },
             ),
