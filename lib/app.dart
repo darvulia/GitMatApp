@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/floating_nav_bar.dart';
 import 'features/admin/presentation/screens/admin_screen.dart';
+import 'features/admin/presentation/screens/price_lists_screen.dart';
 import 'features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'features/purchases/presentation/screens/new_purchase_screen.dart';
-import 'features/purchases/presentation/screens/purchases_list_screen.dart';
 import 'features/reports/presentation/screens/reports_screen.dart';
 
 class MatApp extends StatefulWidget {
@@ -22,7 +22,7 @@ class _MatAppState extends State<MatApp> {
   Widget build(BuildContext context) {
     // 0: Inicio (DashboardScreen)
     // 1: Admin (AdminScreen - Panel Administrativo)
-    // 2: Precios / Historial (PurchasesListScreen)
+    // 2: Precios (PriceListsScreen - Gestión de Listas de Precios)
     // 3: Balance / Métricas (ReportsScreen)
     final screens = [
       DashboardScreen(
@@ -31,7 +31,10 @@ class _MatAppState extends State<MatApp> {
       AdminScreen(
         onNavigateTab: (index) => setState(() => _currentIndex = index),
       ),
-      const PurchasesListScreen(),
+      PriceListsScreen(
+        isRootTab: true,
+        onNavigateTab: (index) => setState(() => _currentIndex = index),
+      ),
       const ReportsScreen(),
     ];
 

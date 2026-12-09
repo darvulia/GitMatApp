@@ -112,10 +112,12 @@ class _PriceListRecord {
 
 class PriceListsScreen extends ConsumerStatefulWidget {
   final ValueChanged<int>? onNavigateTab;
+  final bool isRootTab;
 
   const PriceListsScreen({
     super.key,
     this.onNavigateTab,
+    this.isRootTab = false,
   });
 
   @override
@@ -317,43 +319,46 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                GestureDetector(
-                                  onTap: () => Navigator.of(context).pop(),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.surfacePure,
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: AppColors.borderWarm,
+                                if (!widget.isRootTab) ...[
+                                  GestureDetector(
+                                    onTap: () => Navigator.of(context).pop(),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
                                       ),
-                                      boxShadow: const [AppShadows.soft],
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: const [
-                                        Icon(
-                                          Icons.arrow_back_rounded,
-                                          size: 15,
-                                          color: AppColors.brandDarkSurface,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.surfacePure,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: AppColors.borderWarm,
                                         ),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Admin',
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w700,
+                                        boxShadow: const [AppShadows.soft],
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: const [
+                                          Icon(
+                                            Icons.arrow_back_rounded,
+                                            size: 15,
                                             color: AppColors.brandDarkSurface,
                                           ),
-                                        ),
-                                      ],
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'Admin',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.brandDarkSurface,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
+                                  const SizedBox(width: 8),
+                                ],
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 9,
@@ -746,19 +751,25 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
         ),
       ),
 
-      // ── Cápsula Inferior Flotante Obligatoria (Precios activo = index 2) ───
-      bottomNavigationBar: FloatingAmberBottomNav(
-        currentIndex: 2,
-        onTabSelected: (index) {
-          Navigator.of(context).popUntil((route) => route.isFirst);
-          widget.onNavigateTab?.call(index);
-        },
-        onAddPressed: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const NewPurchaseScreen()),
-          );
-        },
-      ),
+      // ── Cápsula Inferior Flotante Obligatoria (solo cuando se abre con push)
+      bottomNavigationBar: widget.isRootTab
+          ? null
+          : FloatingAmberBottomNav(
+              currentIndex: 2,
+              onTabSelected: (index) {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+                widget.onNavigateTab?.call(index);
+              },
+              onAddPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => NewPurchaseScreen(
+                      onNavigateTab: widget.onNavigateTab,
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 
