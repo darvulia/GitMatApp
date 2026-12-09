@@ -231,7 +231,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       // 7. Últimos Pesajes Registrados
                       RecentWeighingsSection(
                         purchases: allPurchases,
-                        onViewHistory: () => widget.onNavigateTab?.call(1),
+                        onViewHistory: () => widget.onNavigateTab?.call(2),
                         onTapItem: (item) => _showTicketDetailSheet(context, item),
                       ),
                     ],
