@@ -1,7 +1,7 @@
 # MatApp — Especificación funcional y técnica del MVP
-**Versión:** 1.0  
-**Fecha:** 5 de diciembre de 2026  
-**Estado:** Alcance base acordado para implementación
+**Versión:** 1.1  
+**Fecha:** 12 de diciembre de 2026  
+**Estado:** Alcance actualizado con pantallas de Registro de Compra (carrito multi-ítem), Modal de Catálogo, Historial Homologado y Exportación PDF/Excel
 
 ## 1. Propósito
 
@@ -31,9 +31,12 @@ Estas decisiones son obligatorias para la implementación del MVP y reemplazan c
 - Catálogo de compradores (clientes a quienes se entrega material).
 - Catálogo de vendedores (personas o negocios que venden material).
 - Listas de precios, clonación de listas y selección de lista predeterminada.
-- Registro de compras mediante tickets o boletas de entrada.
-- Captura de peso bruto, tara, merma porcentual o en kilogramos, peso neto y precio por kilogramo.
+- Registro de compras mediante tickets o boletas de entrada con **carrito multi-ítem** y **modal de selección múltiple de materiales del catálogo** (búsqueda por nombre/código y filtro por clasificación).
+- Selección de lista de precios activa en la compra (por defecto la predeterminada) con actualización automática de tarifas por kg.
+- Captura de peso bruto, tara (opcional), merma porcentual o en kilogramos, peso neto, precio por kilogramo, **total pagado editable en mostrador** (puede diferir del total calculado a pagar, sin generar crédito ni saldo pendiente) y **proveedor/vendedor opcional**.
 - Pago inmediato de compras por efectivo o transferencia.
+- **Historial de compras aprobado** con tarjeta KPI de resumen del período (Total gastado, Material neto, Merma y %), filtros combinados por período (`Día`, `Semana`, `Mensual`, `Rango` con fecha inicio/fin y acciones `Limpiar`/`Aplicar`), clasificación y material, y cancelación lógica con reversión.
+- **Exportación local del historial filtrado a PDF y Excel (`.xlsx`)** con opciones configurables (resumen financiero, detalle de vendedor y tarifa por kg), descarga local y compartición mediante hoja nativa del sistema operativo (WhatsApp, Correo, Archivos).
 - Inventario mediante movimientos de entrada y salida.
 - Caja única del negocio: saldo inicial, ingresos, egresos y corte diario.
 - Cortes de entrega a fundición con paquetes y tipos de empaque.
@@ -50,7 +53,7 @@ Estas decisiones son obligatorias para la implementación del MVP y reemplazan c
 - Comunicación con básculas, impresoras u otro hardware.
 - Sincronización con nube o uso de API/backend.
 - Operación multi-dispositivo.
-- Notificaciones push, WhatsApp o correo.
+- Notificaciones push automáticas, envío automatizado vía API de WhatsApp o servidor SMTP de correo *(se permite únicamente compartir archivos PDF/Excel generados localmente mediante el selector/intent nativo del sistema operativo)*.
 - Contabilidad fiscal o pólizas contables.
 - Liquidación automática de fundición.
 - QR, precintos digitales o trazabilidad avanzada por lote.
@@ -107,25 +110,25 @@ Validaciones mínimas:
 - El detalle debe identificar un material.
 - Guardar el porcentaje/cantidad de merma y el precio aplicado como fotografía histórica de la operación; cambios posteriores al catálogo o lista no alteran tickets existentes.
 
-### 6.2 Redondeo: `none`
+### 6.2 Redondeo: `none` y Total Pagado en mostrador
 
-- No aplicar redondeo a múltiplos de $0.50, $1.00 ni otro importe.
-- No generar ajuste de redondeo.
-- El total se calcula con precisión monetaria de dos decimales.
-- El mismo total debe aparecer en ticket, pago y movimiento de caja.
-- No debe existir una columna `rounding_adjustment_amount` en el modelo del MVP.
+- No aplicar redondeo automático a múltiplos de $0.50, $1.00 ni otro importe.
+- No generar ajuste de redondeo automático (`rounding_adjustment_amount` prohibido).
+- El total calculado (`total_payable_cents`) se conserva con precisión monetaria exacta de dos decimales.
+- En el flujo de compra se propone `total_paid_cents = total_payable_cents`, pero el operador puede ajustar manualmente el campo **Total Pagado ($)** (*"Puede diferir del total a pagar"*) cuando existe un acuerdo directo en mostrador.
+- Esta diferencia **no genera crédito, adeudo ni saldo pendiente**: el ticket queda liquidado de inmediato (`PAID`) y el egreso en caja única (`cash_movements`) registra exactamente `total_paid_cents` (el dinero realmente desembolsado).
 
-Ejemplo: `95.06 kg × $150.00/kg = $14,259.00`. Se registra y paga exactamente `$14,259.00`.
+Ejemplo: `95.06 kg × $150.00/kg = $14,259.00`. Se calcula exactamente `$14,259.00` (`total_payable_cents = 1425900`) y por defecto se paga `$14,259.00` (`total_paid_cents = 1425900`).
 
-### 6.3 Pago inmediato: `immediate`
+### 6.3 Pago inmediato: `immediate` y Proveedor/Vendedor opcional
 
-- Una compra no puede confirmarse sin seleccionar el método de pago.
+- Una compra no puede confirmarse sin método de pago (`CASH` por defecto o `SPEI_TRANSFER`).
 - Métodos permitidos: `CASH` y `SPEI_TRANSFER`.
 - No se permite `CREDIT`, saldo pendiente ni pago diferido.
-- Al confirmar la compra, el ticket queda en estado `PAID`.
-- Se registra `paid_at` y un egreso de caja vinculado al ticket.
+- **Proveedor / Vendedor opcional**: una compra puede vincularse a un vendedor del catálogo (`seller_id`), capturar únicamente un nombre libre en mostrador (`seller_name`), o guardarse sin vendedor asignado (`seller_id = NULL`, `seller_name = NULL`).
+- Al confirmar la compra, el ticket queda en estado `PAID`, se registra `paid_at` y un egreso de caja (`OUTFLOW`) por `total_paid_cents` vinculado al ticket.
 - El movimiento de caja conserva el método de pago y la referencia de transferencia cuando aplique.
-- La compra pagada genera simultáneamente la entrada de inventario.
+- La compra pagada genera simultáneamente las entradas de inventario (`PURCHASE_IN`) por cada ítem del carrito.
 - Si falla cualquiera de los registros relacionados, la transacción completa se revierte.
 
 Estados del ticket:
@@ -133,7 +136,7 @@ Estados del ticket:
 - `PAID`: compra confirmada y pagada.
 - `CANCELLED`: compra cancelada mediante operación de reversión.
 
-No se debe borrar físicamente una compra pagada. La cancelación genera movimientos inversos de caja e inventario y conserva el historial.
+No se debe borrar físicamente una compra pagada. La acción de eliminar/cancelar en el historial ejecuta una **cancelación lógica** con confirmación que cambia el estado a `CANCELLED` y genera movimientos inversos de caja e inventario conservando el historial auditable.
 
 ### 6.4 Inventario insuficiente: `warning`
 
@@ -201,6 +204,24 @@ El cierre automático a medianoche no forma parte del MVP. El usuario realiza el
 - Si la salida deja inventario negativo, mostrar advertencia y permitir continuar.
 - No se incluye pesaje camionero certificado ni integración con hardware.
 
+### 6.9 Historial de compras y exportación de reportes (PDF / Excel `.xlsx`)
+
+- El historial muestra únicamente compras confirmadas (`PAID`) con KPIs agregados del conjunto filtrado:
+  - `total_spent_cents = SUM(total_paid_cents)` (o `SUM(line_total_cents)` cuando se filtra por material/clasificación específica).
+  - `total_net_weight_grams = SUM(net_weight_grams)`.
+  - `total_shrinkage_weight_grams = SUM(shrinkage_weight_grams)` y porcentaje de merma respecto al peso bruto total.
+- Filtros combinables en tiempo real:
+  - **Período**: `Día`, `Semana`, `Mensual` y `Rango` (con campos `Fecha inicio` y `Fecha fin` + botones `Limpiar` y `Aplicar`).
+  - **Categoría / Clasificación**: `Todas las categorías` o cualquier clasificación activa (`No Ferrosos`, `Ferrosos`, `Aleaciones`, etc.).
+  - **Material**: `Todos` o un material específico del catálogo.
+- **Exportación local desde modal (`Exportar Historial`)**:
+  - Hereda automáticamente el alcance de filtros activos (período, categoría, cantidad de registros e importe total).
+  - Formatos soportados 100% offline: **Documento PDF** (impresión/mostrador con KPIs) y **Hoja de Cálculo Excel (`.xlsx`)** (datos tabulados con peso bruto, neto, merma y tarifas por kg).
+  - Opciones configurables por checkbox:
+    1. `Incluir resumen financiero (Total gastado, Material neto, Merma)`.
+    2. `Incluir detalle de vendedor y tarifa por kg`.
+  - Acciones disponibles: `Descargar Reporte` (almacenamiento local), `Enviar por WhatsApp` y `Enviar por Correo` (ambas mediante compartición nativa del sistema operativo con el archivo generado localmente).
+
 ## 7. Modelo de datos propuesto
 
 La base local se organiza en las siguientes tablas. Todas las tablas transaccionales deben contar con identificador único, fecha de creación y referencias consistentes. Los nombres se expresan en `snake_case`.
@@ -221,6 +242,8 @@ La base local se organiza en las siguientes tablas. Todas las tablas transaccion
 - `code TEXT NULL UNIQUE`
 - `name TEXT NOT NULL`
 - `description TEXT NULL`
+- `quality_label TEXT NULL` *(etiqueta de grado/calidad/estado, p. ej. `Primera`, `Segunda`, `Calidad A`, `Limpio`, `Estándar`)*
+- `icon_name TEXT NULL` *(identificador de ícono local para tarjetas del catálogo, p. ej. `bolt`, `layers`, `hexagon`, `view_in_ar`, `precision_manufacturing`)*
 - `default_shrinkage_pct REAL NOT NULL DEFAULT 0`
 - `is_active INTEGER NOT NULL DEFAULT 1`
 - `created_at TEXT NOT NULL`
@@ -272,11 +295,16 @@ Regla de integridad: garantizar mediante lógica transaccional que solo una list
 #### `purchase_tickets`
 - `id TEXT PRIMARY KEY`
 - `folio TEXT NOT NULL UNIQUE`
-- `seller_id TEXT NOT NULL REFERENCES sellers(id)`
+- `seller_id TEXT NULL REFERENCES sellers(id)` *(opcional; puede ser `NULL` para compras de mostrador sin vendedor catalogado)*
+- `seller_name TEXT NULL` *(nombre libre de proveedor/vendedor o fotografía histórica del nombre del vendedor seleccionado)*
 - `price_list_id TEXT NULL REFERENCES price_lists(id)`
 - `purchase_date TEXT NOT NULL`
 - `subtotal_cents INTEGER NOT NULL`
 - `total_payable_cents INTEGER NOT NULL`
+- `total_paid_cents INTEGER NOT NULL DEFAULT 0` *(importe efectivamente pagado en mostrador; por defecto igual a `total_payable_cents`, editable sin generar crédito)*
+- `total_gross_weight_grams INTEGER NOT NULL DEFAULT 0`
+- `total_shrinkage_weight_grams INTEGER NOT NULL DEFAULT 0`
+- `total_net_weight_grams INTEGER NOT NULL DEFAULT 0`
 - `payment_method TEXT NOT NULL CHECK (payment_method IN ('CASH','SPEI_TRANSFER'))`
 - `payment_reference TEXT NULL`
 - `status TEXT NOT NULL CHECK (status IN ('DRAFT','PAID','CANCELLED'))`
@@ -291,6 +319,11 @@ No incluir `rounding_adjustment_amount`, `CREDIT` ni `CREDIT_PENDING`.
 - `id TEXT PRIMARY KEY`
 - `purchase_ticket_id TEXT NOT NULL REFERENCES purchase_tickets(id)`
 - `material_id TEXT NOT NULL REFERENCES materials(id)`
+- `material_code TEXT NULL` *(fotografía histórica del código del material)*
+- `material_name TEXT NOT NULL DEFAULT ''` *(fotografía histórica del nombre del material)*
+- `classification_id TEXT NULL` *(fotografía histórica de la clasificación para filtros rápidos en historial)*
+- `classification_name TEXT NULL` *(fotografía histórica del nombre de clasificación)*
+- `quality_label TEXT NULL` *(fotografía histórica de calidad/grado del material)*
 - `gross_weight_grams INTEGER NOT NULL`
 - `tare_weight_grams INTEGER NOT NULL DEFAULT 0`
 - `shrinkage_type TEXT NOT NULL CHECK (shrinkage_type IN ('PERCENT','FIXED'))`
@@ -302,7 +335,7 @@ No incluir `rounding_adjustment_amount`, `CREDIT` ni `CREDIT_PENDING`.
 - `quality_notes TEXT NULL`
 - `created_at TEXT NOT NULL`
 
-Guardar el precio y los datos de merma utilizados al momento de la compra como datos históricos.
+Guardar el precio, los datos de merma y la fotografía histórica de material/clasificación/calidad utilizados al momento de la compra.
 
 ### 7.4 Inventario
 
@@ -401,6 +434,25 @@ Al confirmar la entrega, cada paquete genera un movimiento `DELIVERY_OUT`. La sa
 - `status TEXT NOT NULL CHECK (status IN ('SUCCESS','FAILED'))`
 - `notes TEXT NULL`
 
+### 7.8 Exportación de reportes locales
+
+#### `report_exports` (opcional recomendada)
+- `id TEXT PRIMARY KEY`
+- `format TEXT NOT NULL CHECK (format IN ('PDF','XLSX'))`
+- `period_type TEXT NOT NULL CHECK (period_type IN ('DAY','WEEK','MONTH','RANGE'))`
+- `start_date TEXT NULL`
+- `end_date TEXT NULL`
+- `classification_filter TEXT NULL`
+- `material_filter TEXT NULL`
+- `include_financial_summary INTEGER NOT NULL DEFAULT 1`
+- `include_seller_and_rate_detail INTEGER NOT NULL DEFAULT 1`
+- `record_count INTEGER NOT NULL DEFAULT 0`
+- `total_spent_cents INTEGER NOT NULL DEFAULT 0`
+- `file_name TEXT NOT NULL`
+- `file_path TEXT NOT NULL`
+- `shared_via TEXT NULL CHECK (shared_via IS NULL OR shared_via IN ('DOWNLOAD','WHATSAPP','EMAIL'))`
+- `created_at TEXT NOT NULL`
+
 ## 8. Relaciones principales
 
 - `material_classifications` 1:N `materials`.
@@ -458,8 +510,8 @@ Generar folios legibles para:
 2. Catálogos: materiales, clasificaciones, vendedores y compradores.
 3. Materiales: alta, edición, clasificación y merma predeterminada.
 4. Listas de precios: listado, crear, clonar, editar y definir predeterminada.
-5. Nueva compra: vendedor, lista de precios, detalles de pesaje, merma, importe y método de pago.
-6. Detalle de compra: ticket, estado y datos de pago.
+5. **Registrar Compra de Material (Carrito Multi-Ítem)** + **Modal Seleccionar Material del Catálogo (`01-01`)**: selección múltiple de materiales con buscador por nombre/código y chips de clasificación, selector de lista de precios, captura de peso bruto y merma por ítem, fecha de compra, resumen de peso neto aprovechable y total a pagar, campo editable `Total Pagado ($)`, proveedor/vendedor opcional y notas sobre suciedad.
+6. **Registro de Compras / Historial Homologado (`02`)** + **Modal Exportar Historial PDF/Excel (`02-01`)**: tarjeta KPI del período (Total gastado, Material neto, Merma y %), filtros por `Día`/`Semana`/`Mensual`/`Rango` (con fecha inicio/fin y `Limpiar`/`Aplicar`), chips de categoría y material, listado de compras con cancelación lógica y modal de exportación PDF/Excel (`.xlsx`) con descarga local y compartición nativa (WhatsApp / Correo).
 7. Inventario: existencia por material, movimientos y saldos negativos destacados.
 8. Nueva entrega: destino, paquetes, material, empaque y peso.
 9. Cortes de entrega: historial y manifiesto imprimible.

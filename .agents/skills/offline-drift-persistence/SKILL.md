@@ -26,21 +26,21 @@ Este skill define el modelo de datos oficial, las reglas transaccionales y el fl
 
 ---
 
-## 2. Esquema Oficial del MVP v1.0 (14 Tablas)
+## 2. Esquema Oficial del MVP v1.1 (17 Tablas)
 
 ### 2.1 Catálogos
 1. **`material_classifications`**: `id`, `name`, `description`, `is_active` (default 1), `created_at`, `updated_at`.
-2. **`materials`**: `id`, `classification_id` (FK), `code` (UNIQUE NULL), `name`, `description`, `default_shrinkage_pct`, `is_active` (default 1), `created_at`, `updated_at`.
+2. **`materials`**: `id`, `classification_id` (FK), `code` (UNIQUE NULL), `name`, `description`, `quality_label` (NULL), `icon_name` (NULL), `default_shrinkage_pct`, `is_active` (default 1), `created_at`, `updated_at`.
 3. **`sellers`**: `id`, `name`, `phone`, `notes`, `is_active` (default 1), `created_at`, `updated_at`.
 4. **`buyers`**: `id`, `name`, `phone`, `notes`, `is_active` (default 1), `created_at`, `updated_at`.
 
 ### 2.2 Listas de Precios
-5. **`price_lists`**: `id`, `name`, `description`, `cloned_from_id` (FK self NULL), `is_default` (default 0), `is_active` (default 1), `created_at`, `updated_at`. *(Garantizar transaccionalmente una sola lista activa con `is_default = 1`)*.
+5. **`price_lists`**: `id`, `folio` (`UNIQUE`, `LST-####`), `name`, `description`, `cloned_from_id` (FK self NULL), `is_default` (default 0), `is_active` (default 1), `created_at`, `updated_at`. *(Garantizar transaccionalmente una sola lista activa con `is_default = 1`)*.
 6. **`price_list_items`**: `id`, `price_list_id` (FK), `material_id` (FK), `price_per_kg_cents` (`INTEGER`), `created_at`, `updated_at`. Restricción `UNIQUE(price_list_id, material_id)`.
 
 ### 2.3 Compras (Sin `rounding_adjustment_amount` ni `CREDIT`)
-7. **`purchase_tickets`**: `id`, `folio` (`UNIQUE`, `CMP-YYYYMMDD-####`), `seller_id` (FK), `price_list_id` (FK NULL), `purchase_date`, `subtotal_cents`, `total_payable_cents`, `payment_method` (`CASH` | `SPEI_TRANSFER`), `payment_reference`, `status` (`DRAFT` | `PAID` | `CANCELLED`), `notes`, `created_at`, `paid_at`, `cancelled_at`.
-8. **`purchase_ticket_items`**: `id`, `purchase_ticket_id` (FK), `material_id` (FK), `gross_weight_grams`, `tare_weight_grams` (default 0), `shrinkage_type` (`PERCENT` | `FIXED`), `shrinkage_pct_basis_points`, `shrinkage_weight_grams` (default 0), `net_weight_grams`, `price_per_kg_cents`, `line_total_cents`, `quality_notes`, `created_at`.
+7. **`purchase_tickets`**: `id`, `folio` (`UNIQUE`, `CMP-YYYYMMDD-####`), `seller_id` (FK NULL, opcional), `seller_name` (NULL, texto libre o snapshot), `price_list_id` (FK NULL), `purchase_date`, `subtotal_cents`, `total_payable_cents`, `total_paid_cents` (default 0, importe real pagado en mostrador), `total_gross_weight_grams`, `total_shrinkage_weight_grams`, `total_net_weight_grams`, `payment_method` (`CASH` | `SPEI_TRANSFER`), `payment_reference`, `status` (`DRAFT` | `PAID` | `CANCELLED`), `notes`, `created_at`, `paid_at`, `cancelled_at`.
+8. **`purchase_ticket_items`**: `id`, `purchase_ticket_id` (FK), `material_id` (FK), `material_code` (NULL), `material_name`, `classification_id` (NULL), `classification_name` (NULL), `quality_label` (NULL), `gross_weight_grams`, `tare_weight_grams` (default 0), `shrinkage_type` (`PERCENT` | `FIXED`), `shrinkage_pct_basis_points`, `shrinkage_weight_grams` (default 0), `net_weight_grams`, `price_per_kg_cents`, `line_total_cents`, `quality_notes`, `created_at`.
 
 ### 2.4 Inventario
 9. **`inventory_movements`**: `id`, `material_id` (FK), `movement_type` (`PURCHASE_IN` | `DELIVERY_OUT` | `ADJUSTMENT_IN` | `ADJUSTMENT_OUT` | `CANCELLATION_IN` | `CANCELLATION_OUT`), `quantity_grams` (`CHECK > 0`), `reference_type`, `reference_id`, `notes`, `created_at`.
@@ -55,7 +55,8 @@ Este skill define el modelo de datos oficial, las reglas transaccionales y el fl
 ### 2.6 Cortes de Entrega y Respaldo
 14. **`delivery_cutoffs`**: `id`, `folio` (`UNIQUE`, `ENT-YYYYMMDD-####`), `buyer_id` (FK NULL), `destination_name`, `delivery_date`, `status` (`DRAFT` | `CONFIRMED` | `CANCELLED`), `notes`, `created_at`, `confirmed_at`.
 15. **`delivery_packages`**: `id`, `delivery_cutoff_id` (FK), `material_id` (FK), `package_type` (`SACK` | `BALE` | `DRUM` | `CUBE`), `package_count` (default 1), `net_weight_grams`, `shrinkage_pct_basis_points` (default 0), `notes`, `created_at`.
-16. **`backup_history`** *(opcional recomendada)*: `id`, `file_name`, `created_at`, `file_size_bytes`, `status` (`SUCCESS` | `FAILED`), `notes`.
+16. **`backup_history`** *(opcional recomendada)*: `id`, `code`, `file_name`, `file_path`, `created_at`, `file_size_bytes`, `status` (`SUCCESS` | `FAILED`), `notes`.
+17. **`report_exports`** *(opcional recomendada)*: `id`, `format` (`PDF` | `XLSX`), `period_type` (`DAY` | `WEEK` | `MONTH` | `RANGE`), `start_date`, `end_date`, `classification_filter`, `material_filter`, `include_financial_summary`, `include_seller_and_rate_detail`, `record_count`, `total_spent_cents`, `file_name`, `file_path`, `shared_via` (`DOWNLOAD` | `WHATSAPP` | `EMAIL` | NULL), `created_at`.
 
 ---
 

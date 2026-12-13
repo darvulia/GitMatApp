@@ -1,18 +1,17 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
 import '../../../../database/app_database.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
@@ -37,8 +36,6 @@ class LocalBackupScreen extends ConsumerStatefulWidget {
 }
 
 class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
-  static const String _backupHistoryKey = 'mvp_backup_history_v1';
-
   List<BackupHistoryRecord> _history = const [];
   String _backupsDirPath = '';
   int _currentDbSizeBytes = 0;
@@ -70,18 +67,8 @@ class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
     final dbFile = File(p.join(docsDir.path, AppConstants.dbName));
     final dbSize = dbFile.existsSync() ? await dbFile.length() : 0;
 
-    final prefs = await SharedPreferences.getInstance();
-    final savedJson = prefs.getString(_backupHistoryKey);
-
-    List<BackupHistoryRecord> loaded = [];
-    if (savedJson != null && savedJson.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(savedJson) as List<dynamic>;
-        loaded = decoded
-            .map((e) => BackupHistoryRecord.fromJson(e as Map<String, dynamic>))
-            .toList();
-      } catch (_) {}
-    }
+    final repo = ref.read(mvpRepositoryProvider);
+    final loaded = await repo.getBackupHistory();
 
     // Descubrir también archivos .sqlite/.db existentes en backups/ que no estén en historial
     final existingPaths = loaded.map((e) => e.filePath).toSet();
@@ -96,20 +83,20 @@ class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
     for (final file in files) {
       if (!existingPaths.contains(file.path)) {
         final stat = file.statSync();
-        loaded.add(
-          BackupHistoryRecord(
-            id: 'bkp-scan-${stat.modified.microsecondsSinceEpoch}',
-            code: BackupDomain.generateBackupCode(
-              stat.modified,
-              loaded.length + 1,
-            ),
-            fileName: p.basename(file.path),
-            filePath: file.path,
-            createdAt: stat.modified,
-            fileSizeBytes: stat.size,
-            status: BackupRecordStatus.success,
+        final scanned = BackupHistoryRecord(
+          id: 'bkp-scan-${stat.modified.microsecondsSinceEpoch}',
+          code: BackupDomain.generateBackupCode(
+            stat.modified,
+            loaded.length + 1,
           ),
+          fileName: p.basename(file.path),
+          filePath: file.path,
+          createdAt: stat.modified,
+          fileSizeBytes: stat.size,
+          status: BackupRecordStatus.success,
         );
+        await repo.insertBackupHistory(scanned);
+        loaded.add(scanned);
       }
     }
 
@@ -123,14 +110,9 @@ class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
     });
   }
 
-  Future<void> _saveHistory(List<BackupHistoryRecord> updated) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _backupHistoryKey,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
-    if (!mounted) return;
-    setState(() => _history = updated);
+  Future<void> _insertBackupHistoryRecord(BackupHistoryRecord record) async {
+    await ref.read(mvpRepositoryProvider).insertBackupHistory(record);
+    await _loadBackupState();
   }
 
   void _showToast(String message) {
@@ -178,7 +160,7 @@ class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
           status: BackupRecordStatus.failed,
           notes: 'No se encontró el archivo SQLite local activo',
         );
-        await _saveHistory([failed, ..._history]);
+        await _insertBackupHistoryRecord(failed);
         _showToast('Error: archivo SQLite no encontrado');
         return null;
       }
@@ -208,7 +190,7 @@ class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
                 : 'Validación de cabecera SQLite fallida'),
       );
 
-      await _saveHistory([record, ..._history]);
+      await _insertBackupHistoryRecord(record);
       if (mounted) {
         setState(() => _currentDbSizeBytes = sizeBytes);
       }
@@ -502,8 +484,8 @@ class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
       }
     } catch (_) {}
 
-    final updated = _history.where((e) => e.id != record.id).toList();
-    await _saveHistory(updated);
+    await ref.read(mvpRepositoryProvider).deleteBackupHistory(record.id);
+    await _loadBackupState();
     _showToast('Copia ${record.fileName} eliminada');
   }
 

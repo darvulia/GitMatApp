@@ -1,13 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/presentation/screens/new_purchase_screen.dart';
 import '../widgets/price_list_card.dart';
@@ -79,35 +78,6 @@ class _PriceListRecord {
         'updatedAt': updatedAt.toIso8601String(),
       };
 
-  factory _PriceListRecord.fromJson(Map<String, dynamic> json, int index) {
-    final rawMap =
-        (json['pricesPerKgCents'] as Map<String, dynamic>?) ?? const {};
-    final parsedPrices = rawMap.map((k, v) => MapEntry(k, (v as num).toInt()));
-    final now = DateTime.now();
-
-    return _PriceListRecord(
-      id: json['id'] as String? ?? 'pl-${index + 1}',
-      folio: json['folio'] as String? ??
-          'LST-${(index + 1).toString().padLeft(4, '0')}',
-      name: json['name'] as String? ?? 'Lista General de Patio',
-      description: json['description'] as String? ?? '',
-      clonedFromFolio: json['clonedFromFolio'] as String?,
-      isDefault: json['isDefault'] as bool? ?? (index == 0),
-      isActive: json['isActive'] as bool? ?? true,
-      pricesPerKgCents: parsedPrices.isNotEmpty
-          ? parsedPrices
-          : const {
-              'cobre': 15000,
-              'bronce': 9000,
-              'aluminio': 3000,
-              'acero': 600,
-            },
-      createdAt:
-          DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
-      updatedAt:
-          DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
-    );
-  }
 }
 
 class PriceListsScreen extends ConsumerStatefulWidget {
@@ -125,9 +95,6 @@ class PriceListsScreen extends ConsumerStatefulWidget {
 }
 
 class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
-  static const String _priceListsStorageKey = 'mvp_catalog_price_lists_v1';
-  static const String _lastCatalogChangeKey = 'mvp_catalog_last_change_v1';
-
   static const Map<String, String> _materialLabels = {
     'cobre': 'Cobre de 1ra (Limpio)',
     'bronce': 'Bronce Pieza / Viruta',
@@ -158,64 +125,29 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
   }
 
   Future<void> _loadPriceLists() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_priceListsStorageKey);
-
-    List<_PriceListRecord> parsed;
-    if (raw != null && raw.isNotEmpty) {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      parsed = [
-        for (int i = 0; i < decoded.length; i++)
-          _PriceListRecord.fromJson(decoded[i] as Map<String, dynamic>, i),
-      ];
-    } else {
-      final now = DateTime.now();
-      parsed = [
-        _PriceListRecord(
-          id: 'pl-1',
-          folio: 'LST-0001',
-          name: 'Lista General de Patio',
-          description: 'Tarifario base para compras en patio y mostrador',
-          isDefault: true,
-          isActive: true,
-          pricesPerKgCents: const {
-            'cobre': 15000,
-            'bronce': 9000,
-            'aluminio': 3000,
-            'acero': 600,
-          },
-          createdAt: now,
-          updatedAt: now,
-        ),
-        _PriceListRecord(
-          id: 'pl-2',
-          folio: 'LST-0002',
-          name: 'Lista Mayoristas Limpio',
-          description: 'Tarifa diferenciada para proveedores de alto volumen',
-          clonedFromFolio: 'LST-0001',
-          isDefault: false,
-          isActive: true,
-          pricesPerKgCents: const {
-            'cobre': 15800,
-            'bronce': 9600,
-            'aluminio': 3300,
-            'acero': 650,
-          },
-          createdAt: now,
-          updatedAt: now,
-        ),
-      ];
-      await prefs.setString(
-        _priceListsStorageKey,
-        jsonEncode(parsed.map((e) => e.toJson()).toList()),
+    final repo = ref.read(mvpRepositoryProvider);
+    final aggregates = await repo.getPriceLists();
+    var parsed = aggregates.map((agg) {
+      return _PriceListRecord(
+        id: agg.list.id,
+        folio: agg.list.folio,
+        name: agg.list.name,
+        description: agg.list.description ?? '',
+        clonedFromFolio: agg.clonedFromFolio,
+        isDefault: agg.list.isDefault,
+        isActive: agg.list.isActive,
+        pricesPerKgCents: agg.pricesPerKgCents,
+        createdAt: DateTime.tryParse(agg.list.createdAt) ?? DateTime.now(),
+        updatedAt: DateTime.tryParse(agg.list.updatedAt) ?? DateTime.now(),
       );
-    }
+    }).toList();
 
     // Integridad MVP: garantizar exactamente una lista activa predeterminada
     if (parsed.isNotEmpty &&
         !parsed.any((l) => l.isDefault && l.isActive)) {
       final firstActiveIdx = parsed.indexWhere((l) => l.isActive);
       final targetIdx = firstActiveIdx >= 0 ? firstActiveIdx : 0;
+      await repo.setDefaultPriceList(parsed[targetIdx].id);
       parsed = [
         for (int i = 0; i < parsed.length; i++)
           parsed[i].copyWith(
@@ -234,13 +166,20 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
     String? changeSummary,
   }) async {
     setState(() => _lists = updated);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _priceListsStorageKey,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
-    if (changeSummary != null && changeSummary.isNotEmpty) {
-      await prefs.setString(_lastCatalogChangeKey, changeSummary);
+    final repo = ref.read(mvpRepositoryProvider);
+    final idByFolio = {for (final l in updated) l.folio: l.id};
+    for (final l in updated) {
+      await repo.savePriceList(
+        id: l.id,
+        folio: l.folio,
+        name: l.name,
+        description: l.description,
+        clonedFromId:
+            l.clonedFromFolio != null ? idByFolio[l.clonedFromFolio!] : null,
+        isDefault: l.isDefault,
+        isActive: l.isActive,
+        pricesPerKgCents: l.pricesPerKgCents,
+      );
     }
   }
 

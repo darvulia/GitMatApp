@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
@@ -41,15 +39,6 @@ class _MaterialExtraMeta {
         'updatedAt': updatedAt.toIso8601String(),
       };
 
-  factory _MaterialExtraMeta.fromJson(Map<String, dynamic> json) {
-    return _MaterialExtraMeta(
-      code: json['code'] as String? ?? 'MAT-GEN-01',
-      description: json['description'] as String? ?? 'Material reciclable estándar',
-      defaultShrinkagePct: (json['defaultShrinkagePct'] as num?)?.toDouble() ?? 1.5,
-      classificationLabel: json['classificationLabel'] as String? ?? 'No Ferroso',
-      updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? DateTime.now(),
-    );
-  }
 }
 
 class MaterialsCatalogScreen extends ConsumerStatefulWidget {
@@ -65,8 +54,6 @@ class MaterialsCatalogScreen extends ConsumerStatefulWidget {
 }
 
 class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen> {
-  static const String _metaStorageKey = 'mvp_materials_extra_meta_v1';
-
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedCategoryFilter = 'all'; // all, no-ferroso, ferroso
@@ -90,18 +77,27 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
   }
 
   Future<void> _loadExtraMetadata() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_metaStorageKey);
-    if (raw == null || raw.isEmpty) return;
-
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    final db = ref.read(databaseProvider);
+    final catalogRows = await db.select(db.catalogMaterials).get();
+    final legacyRows = await db.select(db.materialsTable).get();
     final parsed = <int, _MaterialExtraMeta>{};
-    decoded.forEach((key, value) {
-      final id = int.tryParse(key);
-      if (id != null && value is Map<String, dynamic>) {
-        parsed[id] = _MaterialExtraMeta.fromJson(value);
+
+    for (final legacy in legacyRows) {
+      final match = catalogRows.where(
+        (c) => c.id.toLowerCase() == legacy.materialType.toLowerCase(),
+      );
+      if (match.isNotEmpty) {
+        final c = match.first;
+        parsed[legacy.id] = _MaterialExtraMeta(
+          code: c.code ?? 'MAT-${legacy.id}',
+          description: c.description ?? '',
+          defaultShrinkagePct: c.defaultShrinkagePct,
+          classificationLabel:
+              c.classificationId == 'cls-ferrous' ? 'Ferroso' : 'No Ferroso',
+          updatedAt: DateTime.tryParse(c.updatedAt) ?? legacy.createdAt,
+        );
       }
-    });
+    }
     if (!mounted) return;
     setState(() => _extraMetaMap = parsed);
   }
@@ -111,9 +107,30 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
     updated[materialId] = meta;
     setState(() => _extraMetaMap = updated);
 
-    final prefs = await SharedPreferences.getInstance();
-    final encodable = updated.map((k, v) => MapEntry(k.toString(), v.toJson()));
-    await prefs.setString(_metaStorageKey, jsonEncode(encodable));
+    final db = ref.read(databaseProvider);
+    final legacy = await (db.select(db.materialsTable)
+          ..where((t) => t.id.equals(materialId)))
+        .getSingleOrNull();
+    final nowIso = DateTime.now().toIso8601String();
+    final matKey = legacy?.materialType.toLowerCase() ?? 'mat-$materialId';
+    await db.into(db.catalogMaterials).insertOnConflictUpdate(
+          CatalogMaterialsCompanion.insert(
+            id: matKey,
+            classificationId:
+                meta.classificationLabel.toLowerCase().contains('ferroso') &&
+                        !meta.classificationLabel
+                            .toLowerCase()
+                            .contains('no ferroso')
+                    ? 'cls-ferrous'
+                    : 'cls-non-ferrous',
+            code: Value(meta.code),
+            name: legacy?.name ?? meta.code,
+            description: Value(meta.description),
+            defaultShrinkagePct: Value(meta.defaultShrinkagePct),
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          ),
+        );
   }
 
   _MaterialExtraMeta _resolveMeta(MaterialsTableData mat) {

@@ -15,13 +15,14 @@ Este skill gobierna todas las reglas de negocio, fórmulas aritméticas exactas 
 
 ## 1. Decisiones Inmutables del Dominio
 
-1. **Redondeo Comercial (`none`)**:
-   - **PROHIBIDO** redondear totales a múltiplos de \$0.50, \$1.00 u otros importes comerciales.
+1. **Redondeo Comercial (`none`) y Total Pagado Editable**:
+   - **PROHIBIDO** redondear automáticamente totales a múltiplos de \$0.50, \$1.00 u otros importes comerciales.
    - Prohibido agregar ajustes de redondeo (`rounding_adjustment_amount`).
-   - El importe final se conserva exacto a **dos decimales** (`cents`), idéntico en ticket, pago y egreso de caja. Ejemplo: `95.06 kg × $150.00/kg = $14,259.00` (`1425900` centavos).
-2. **Pago Inmediato (`immediate`)**:
+   - El total calculado (`total_payable_cents`) se conserva exacto a **dos decimales** (`cents`). Por defecto `total_paid_cents = total_payable_cents`, pero puede editarse manualmente en mostrador (*"Puede diferir del total a pagar"*) sin generar crédito ni saldo pendiente; el egreso de caja registra `total_paid_cents`. Ejemplo: `95.06 kg × $150.00/kg = $14,259.00` (`1425900` centavos).
+2. **Pago Inmediato (`immediate`) y Vendedor Opcional**:
    - Toda compra confirmada exige método de pago (`CASH` o `SPEI_TRANSFER`). **Prohibido** crédito (`CREDIT`) o saldo pendiente.
-   - Al confirmar, el ticket pasa a `PAID`, registra `paid_at`, crea un egreso `OUTFLOW` en la caja única y registra entradas `PURCHASE_IN` en inventario dentro de una sola transacción.
+   - El vendedor (`seller_id` / `seller_name`) es **opcional** en mostrador.
+   - Al confirmar, el ticket pasa a `PAID`, registra `paid_at`, crea un egreso `OUTFLOW` en la caja única por `total_paid_cents` y registra entradas `PURCHASE_IN` en inventario por cada ítem del carrito dentro de una sola transacción.
    - Estados válidos del ticket: `DRAFT`, `PAID`, `CANCELLED`.
    - **Prohibido borrar físicamente** compras pagadas; cancelar cambia estado a `CANCELLED` y genera movimientos inversos en caja e inventario.
 3. **Inventario Insuficiente (`warning`)**:

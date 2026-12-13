@@ -1,12 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/presentation/screens/new_purchase_screen.dart';
 import '../widgets/buyer_catalog_card.dart';
@@ -86,47 +85,6 @@ class _BuyerRecord {
         'updatedAt': updatedAt.toIso8601String(),
       };
 
-  factory _BuyerRecord.fromJson(Map<String, dynamic> json, int indexFallback) {
-    final name = (json['name'] as String? ?? '').trim();
-    final notes = (json['notes'] as String? ?? '').trim();
-    final lower = '${name.toLowerCase()} ${notes.toLowerCase()}';
-
-    final inferredType = json['buyerType'] as String? ??
-        (lower.contains('sider')
-            ? 'siderurgica'
-            : lower.contains('fundici')
-                ? 'fundicion'
-                : 'cliente');
-
-    final inferredPackaging = json['packagingPreference'] as String? ??
-        (lower.contains('paca') || lower.contains('costal')
-            ? 'Costal / Paca'
-            : lower.contains('tambor') || lower.contains('cubo')
-                ? 'Tambor / Cubo'
-                : 'Paca / Atado');
-
-    final now = DateTime.now();
-    return _BuyerRecord(
-      id: json['id'] as String? ?? 'buy-${indexFallback + 1}',
-      code: json['code'] as String? ??
-          'COMP-${(indexFallback + 1).toString().padLeft(3, '0')}',
-      name: name,
-      phone: json['phone'] as String? ?? '',
-      notes: notes,
-      buyerType: inferredType,
-      zone: json['zone'] as String? ??
-          (inferredType == 'fundicion'
-              ? 'Zona Industrial Norte'
-              : 'Parque Industrial'),
-      packagingPreference: inferredPackaging,
-      isPriority: json['isPriority'] as bool? ?? (indexFallback == 0),
-      isActive: json['isActive'] as bool? ?? true,
-      createdAt:
-          DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
-      updatedAt:
-          DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
-    );
-  }
 }
 
 class BuyersCatalogScreen extends ConsumerStatefulWidget {
@@ -143,9 +101,6 @@ class BuyersCatalogScreen extends ConsumerStatefulWidget {
 }
 
 class _BuyersCatalogScreenState extends ConsumerState<BuyersCatalogScreen> {
-  static const String _buyersStorageKey = 'mvp_catalog_buyers_v1';
-  static const String _lastCatalogChangeKey = 'mvp_catalog_last_change_v1';
-
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedFilter = 'all'; // all, fundicion, siderurgica, cliente, priority
@@ -169,53 +124,26 @@ class _BuyersCatalogScreenState extends ConsumerState<BuyersCatalogScreen> {
   }
 
   Future<void> _loadBuyers() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_buyersStorageKey);
-
-    List<_BuyerRecord> parsed;
-    if (raw != null && raw.isNotEmpty) {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      parsed = [
-        for (int i = 0; i < decoded.length; i++)
-          _BuyerRecord.fromJson(decoded[i] as Map<String, dynamic>, i),
-      ];
-    } else {
-      final now = DateTime.now();
-      parsed = [
+    final dbBuyers = await ref.read(mvpRepositoryProvider).getBuyers();
+    final parsed = [
+      for (int i = 0; i < dbBuyers.length; i++)
         _BuyerRecord(
-          id: 'buy-1',
-          code: 'COMP-001',
-          name: 'Fundición Industrial del Norte',
-          phone: '81 9000 1100',
-          notes: 'Destino principal de cobre y bronce en pacas/costales (0% merma)',
-          buyerType: 'fundicion',
-          zone: 'Zona Industrial Norte',
+          id: dbBuyers[i].id,
+          code: 'COMP-${(i + 1).toString().padLeft(3, '0')}',
+          name: dbBuyers[i].name,
+          phone: dbBuyers[i].phone ?? '',
+          notes: dbBuyers[i].notes ?? '',
+          buyerType: dbBuyers[i].name.toLowerCase().contains('sider')
+              ? 'siderurgica'
+              : 'fundicion',
+          zone: 'Local',
           packagingPreference: 'Costal / Paca',
-          isPriority: true,
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
+          isPriority: i == 0,
+          isActive: dbBuyers[i].isActive,
+          createdAt: DateTime.tryParse(dbBuyers[i].createdAt) ?? DateTime.now(),
+          updatedAt: DateTime.tryParse(dbBuyers[i].updatedAt) ?? DateTime.now(),
         ),
-        _BuyerRecord(
-          id: 'buy-2',
-          code: 'COMP-002',
-          name: 'Siderúrgica Metálica Central',
-          phone: '81 9000 2200',
-          notes: 'Recepción de acero y aluminio limpio en tambor o cubo (0% merma)',
-          buyerType: 'siderurgica',
-          zone: 'Parque Industrial',
-          packagingPreference: 'Tambor / Cubo',
-          isPriority: false,
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      ];
-      await prefs.setString(
-        _buyersStorageKey,
-        jsonEncode(parsed.map((e) => e.toJson()).toList()),
-      );
-    }
+    ];
 
     if (!mounted) return;
     setState(() => _buyers = parsed);
@@ -226,13 +154,15 @@ class _BuyersCatalogScreenState extends ConsumerState<BuyersCatalogScreen> {
     String? changeSummary,
   }) async {
     setState(() => _buyers = updated);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _buyersStorageKey,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
-    if (changeSummary != null && changeSummary.isNotEmpty) {
-      await prefs.setString(_lastCatalogChangeKey, changeSummary);
+    final repo = ref.read(mvpRepositoryProvider);
+    for (final b in updated) {
+      await repo.upsertBuyer(
+        id: b.id,
+        name: b.name,
+        phone: b.phone,
+        notes: b.notes,
+        isActive: b.isActive,
+      );
     }
   }
 

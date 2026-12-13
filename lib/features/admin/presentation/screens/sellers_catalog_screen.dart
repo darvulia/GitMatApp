@@ -1,13 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
@@ -99,56 +98,6 @@ class _SellerRecord {
         'updatedAt': updatedAt.toIso8601String(),
       };
 
-  factory _SellerRecord.fromJson(Map<String, dynamic> json, int indexFallback) {
-    final name = (json['name'] as String? ?? '').trim();
-    final notes = (json['notes'] as String? ?? '').trim();
-    final lowerAll = '${name.toLowerCase()} ${notes.toLowerCase()}';
-
-    final inferredType = json['sellerType'] as String? ??
-        (lowerAll.contains('taller') ||
-                lowerAll.contains('recicl') ||
-                lowerAll.contains('empresa') ||
-                lowerAll.contains('industrial')
-            ? 'empresa'
-            : 'recolector');
-
-    final inferredMaterial = json['primaryMaterial'] as String? ??
-        (lowerAll.contains('aluminio')
-            ? 'Aluminio / Perfil'
-            : lowerAll.contains('acero') || lowerAll.contains('chatarra')
-                ? 'Acero / Chatarra Mixta'
-                : 'Cobre / Bronce');
-
-    final rawPayment = json['preferredPayment'] as String? ?? 'CASH';
-    // Regla MVP `immediate`: solo CASH o SPEI_TRANSFER (prohibido crédito)
-    final safePayment =
-        rawPayment == 'SPEI_TRANSFER' ? 'SPEI_TRANSFER' : 'CASH';
-
-    final now = DateTime.now();
-    return _SellerRecord(
-      id: json['id'] as String? ?? 'sel-${indexFallback + 1}',
-      code: json['code'] as String? ??
-          'VEND-${(indexFallback + 1).toString().padLeft(3, '0')}',
-      name: name,
-      phone: json['phone'] as String? ?? '',
-      notes: notes,
-      sellerType: inferredType,
-      zone: json['zone'] as String? ??
-          (inferredType == 'empresa' ? 'Parque Industrial' : 'Zona Norte'),
-      primaryMaterial: inferredMaterial,
-      tariffLabel: json['tariffLabel'] as String? ??
-          (inferredType == 'empresa'
-              ? 'Lista Mayoristas'
-              : 'Lista General (Día)'),
-      preferredPayment: safePayment,
-      isFrequent: json['isFrequent'] as bool? ?? (indexFallback < 2),
-      isActive: json['isActive'] as bool? ?? true,
-      createdAt:
-          DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
-      updatedAt:
-          DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
-    );
-  }
 }
 
 class SellersCatalogScreen extends ConsumerStatefulWidget {
@@ -164,9 +113,6 @@ class SellersCatalogScreen extends ConsumerStatefulWidget {
 }
 
 class _SellersCatalogScreenState extends ConsumerState<SellersCatalogScreen> {
-  static const String _sellersStorageKey = 'mvp_catalog_sellers_v1';
-  static const String _lastCatalogChangeKey = 'mvp_catalog_last_change_v1';
-
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedFilter = 'todos'; // todos, recolectores, empresas, frecuentes
@@ -190,73 +136,29 @@ class _SellersCatalogScreenState extends ConsumerState<SellersCatalogScreen> {
   }
 
   Future<void> _loadSellers() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_sellersStorageKey);
-
-    List<_SellerRecord> parsed;
-    if (raw != null && raw.isNotEmpty) {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      parsed = [
-        for (int i = 0; i < decoded.length; i++)
-          _SellerRecord.fromJson(decoded[i] as Map<String, dynamic>, i),
-      ];
-    } else {
-      final now = DateTime.now();
-      parsed = [
+    final dbSellers = await ref.read(mvpRepositoryProvider).getSellers();
+    final parsed = [
+      for (int i = 0; i < dbSellers.length; i++)
         _SellerRecord(
-          id: 'sel-1',
-          code: 'VEND-014',
-          name: 'Don Pepe - Chatarra',
-          phone: '81 1234 5678',
-          notes: 'Recolector frecuente de cobre y bronce',
-          sellerType: 'recolector',
-          zone: 'Zona Norte',
-          primaryMaterial: 'Cobre / Bronce',
-          tariffLabel: 'Preferencial (+2%)',
+          id: dbSellers[i].id,
+          code: 'VEND-${(i + 1).toString().padLeft(3, '0')}',
+          name: dbSellers[i].name,
+          phone: dbSellers[i].phone ?? '',
+          notes: dbSellers[i].notes ?? '',
+          sellerType: dbSellers[i].name.toLowerCase().contains('taller') ||
+                  dbSellers[i].name.toLowerCase().contains('recicl')
+              ? 'empresa'
+              : 'recolector',
+          zone: 'Local',
+          primaryMaterial: 'Mixto',
+          tariffLabel: 'Lista Activa',
           preferredPayment: 'CASH',
-          isFrequent: true,
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
+          isFrequent: i < 2,
+          isActive: dbSellers[i].isActive,
+          createdAt: DateTime.tryParse(dbSellers[i].createdAt) ?? DateTime.now(),
+          updatedAt: DateTime.tryParse(dbSellers[i].updatedAt) ?? DateTime.now(),
         ),
-        _SellerRecord(
-          id: 'sel-2',
-          code: 'VEND-008',
-          name: 'Taller Mecánico El Sol',
-          phone: '81 8765 4321',
-          notes: 'Aluminio perfil, bote y radiadores',
-          sellerType: 'empresa',
-          zone: 'Parque Industrial',
-          primaryMaterial: 'Aluminio / Perfil',
-          tariffLabel: 'Tarifa Estándar (Día)',
-          preferredPayment: 'SPEI_TRANSFER',
-          isFrequent: true,
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
-        ),
-        _SellerRecord(
-          id: 'sel-3',
-          code: 'VEND-021',
-          name: 'Reciclados San Nicolás',
-          phone: '81 2233 4455',
-          notes: 'Acero estructural y chatarra mixta',
-          sellerType: 'empresa',
-          zone: 'Zona Centro',
-          primaryMaterial: 'Acero / Chatarra Mixta',
-          tariffLabel: 'Base Catálogo',
-          preferredPayment: 'CASH',
-          isFrequent: false,
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      ];
-      await prefs.setString(
-        _sellersStorageKey,
-        jsonEncode(parsed.map((e) => e.toJson()).toList()),
-      );
-    }
+    ];
 
     if (!mounted) return;
     setState(() => _sellers = parsed);
@@ -267,13 +169,15 @@ class _SellersCatalogScreenState extends ConsumerState<SellersCatalogScreen> {
     String? changeSummary,
   }) async {
     setState(() => _sellers = updated);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _sellersStorageKey,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
-    if (changeSummary != null && changeSummary.isNotEmpty) {
-      await prefs.setString(_lastCatalogChangeKey, changeSummary);
+    final repo = ref.read(mvpRepositoryProvider);
+    for (final s in updated) {
+      await repo.upsertSeller(
+        id: s.id,
+        name: s.name,
+        phone: s.phone,
+        notes: s.notes,
+        isActive: s.isActive,
+      );
     }
   }
 

@@ -5,13 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/constants/material_types.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../domain/entities/purchase_item.dart';
 import '../providers/purchases_provider.dart';
@@ -39,8 +39,6 @@ class PurchasesHistoryScreen extends ConsumerStatefulWidget {
 
 class _PurchasesHistoryScreenState
     extends ConsumerState<PurchasesHistoryScreen> {
-  static const String _cancelledTicketsKey = 'mvp_cancelled_purchase_ids_v1';
-
   _HistoryPeriodFilter _periodFilter = _HistoryPeriodFilter.all;
   _HistoryCategoryFilter _categoryFilter = _HistoryCategoryFilter.all;
   MetalType? _selectedMaterial;
@@ -67,14 +65,11 @@ class _PurchasesHistoryScreenState
   }
 
   Future<void> _loadCancelledTicketIds() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getStringList(_cancelledTicketsKey) ?? const [];
+    final saved =
+        await ref.read(mvpRepositoryProvider).getCancelledLegacyPurchaseIds();
     if (!mounted) return;
     setState(() {
-      _cancelledPurchaseIds = saved
-          .map((e) => int.tryParse(e))
-          .whereType<int>()
-          .toSet();
+      _cancelledPurchaseIds = saved;
     });
   }
 
@@ -117,12 +112,12 @@ class _PurchasesHistoryScreenState
 
     if (confirm != true) return;
 
+    await ref.read(mvpRepositoryProvider).markLegacyPurchaseCancelled(
+          legacyId: item.id!,
+          folio: folio,
+          totalCents: (item.totalCost * 100).round(),
+        );
     final updated = {..._cancelledPurchaseIds, item.id!};
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      _cancelledTicketsKey,
-      updated.map((e) => e.toString()).toList(),
-    );
     if (!mounted) return;
     setState(() => _cancelledPurchaseIds = updated);
     _showToast('Ticket $folio marcado como CANCELLED (sin borrado físico)');

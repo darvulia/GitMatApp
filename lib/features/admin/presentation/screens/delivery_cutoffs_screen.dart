@@ -1,16 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
@@ -38,9 +37,6 @@ class DeliveryCutoffsScreen extends ConsumerStatefulWidget {
 }
 
 class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
-  static const String _cutoffsStorageKey = 'mvp_delivery_cutoffs_v1';
-  static const String _buyersStorageKey = 'mvp_catalog_buyers_v1';
-
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   _CutoffFilterTab _activeFilter = _CutoffFilterTab.all;
@@ -95,40 +91,14 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
   }
 
   Future<void> _loadLocalData() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedCutoffs = prefs.getString(_cutoffsStorageKey);
-    final savedBuyers = prefs.getString(_buyersStorageKey);
+    final repo = ref.read(mvpRepositoryProvider);
+    final loadedCutoffs = await repo.getDeliveryCutoffs();
+    final dbBuyers = await repo.getBuyers();
 
-    List<DeliveryCutoffRecord> loadedCutoffs;
-    if (savedCutoffs != null && savedCutoffs.isNotEmpty) {
-      final decoded = jsonDecode(savedCutoffs) as List<dynamic>;
-      loadedCutoffs = decoded
-          .map((e) => DeliveryCutoffRecord.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } else {
-      final now = DateTime.now();
-      loadedCutoffs = _buildInitialSeedCutoffs(now);
-      await prefs.setString(
-        _cutoffsStorageKey,
-        jsonEncode(loadedCutoffs.map((e) => e.toJson()).toList()),
-      );
-    }
-
-    final buyers = <String>[];
-    if (savedBuyers != null && savedBuyers.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(savedBuyers) as List<dynamic>;
-        for (final item in decoded) {
-          if (item is Map<String, dynamic>) {
-            final name = (item['name'] as String?)?.trim() ?? '';
-            final isActive = item['isActive'] as bool? ?? true;
-            if (isActive && name.isNotEmpty) {
-              buyers.add(name);
-            }
-          }
-        }
-      } catch (_) {}
-    }
+    final buyers = dbBuyers
+        .where((b) => b.isActive && b.name.trim().isNotEmpty)
+        .map((b) => b.name.trim())
+        .toList();
     if (buyers.isEmpty) {
       buyers.addAll(const [
         'Fundidora Metales del Norte S.A.',
@@ -144,90 +114,9 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
     });
   }
 
-  List<DeliveryCutoffRecord> _buildInitialSeedCutoffs(DateTime now) {
-    final todayMorning = DateTime(now.year, now.month, now.day, 10, 15);
-    return [
-      DeliveryCutoffRecord(
-        id: 'ent-seed-89',
-        folio: DeliveryCutoffDomain.generateFolio(todayMorning, 89),
-        buyerId: 'buy-1',
-        buyerName: 'Fundidora Metales del Norte S.A.',
-        destinationName: 'Fundidora Metales del Norte S.A.',
-        deliveryDate: todayMorning,
-        status: DeliveryCutoffStatus.confirmed,
-        notes: 'Rabón #04 • Operador Roberto Garza',
-        createdAt: todayMorning,
-        confirmedAt: todayMorning,
-        packages: [
-          DeliveryPackageRecord(
-            id: 'pkg-seed-1',
-            materialId: 'cobre',
-            materialName: 'Cobre de 1ra',
-            materialSymbol: 'Cu',
-            classificationLabel: 'Grado A 99.9%',
-            packageType: DeliveryPackageType.bale,
-            packageCount: 3,
-            netWeightGrams: 1850000, // 1,850 kg
-            shrinkagePctBasisPoints: 0,
-            referencePricePerKgCents: 17000, // $170.00/kg = $314,500.00
-            notes: 'Brillante / Desnudo • sellados',
-            createdAt: todayMorning,
-          ),
-          DeliveryPackageRecord(
-            id: 'pkg-seed-2',
-            materialId: 'aluminio',
-            materialName: 'Aluminio Perfil',
-            materialSymbol: 'Al',
-            classificationLabel: '6063 T5',
-            packageType: DeliveryPackageType.bale,
-            packageCount: 8,
-            netWeightGrams: 2400000, // 2,400 kg
-            shrinkagePctBasisPoints: 0,
-            referencePricePerKgCents: 5000, // $50.00/kg = $120,000.00
-            notes: 'Sin impurezas',
-            createdAt: todayMorning,
-          ),
-          DeliveryPackageRecord(
-            id: 'pkg-seed-3',
-            materialId: 'bronce',
-            materialName: 'Bronce Pesado',
-            materialSymbol: 'Bz',
-            classificationLabel: 'SAE 660',
-            packageType: DeliveryPackageType.drum,
-            packageCount: 2,
-            netWeightGrams: 920000, // 920 kg
-            shrinkagePctBasisPoints: 0,
-            referencePricePerKgCents: 13000, // $130.00/kg = $119,600.00
-            notes: 'Bronce Rojo',
-            createdAt: todayMorning,
-          ),
-          DeliveryPackageRecord(
-            id: 'pkg-seed-4',
-            materialId: 'acero',
-            materialName: 'Acero Inox 304',
-            materialSymbol: 'SS',
-            classificationLabel: 'Alimenticio',
-            packageType: DeliveryPackageType.cube,
-            packageCount: 4,
-            netWeightGrams: 3100000, // 3,100 kg
-            shrinkagePctBasisPoints: 0,
-            referencePricePerKgCents: 2861, // $28.61/kg = $88,691.00
-            notes: 'Grado limpio • compactos',
-            createdAt: todayMorning,
-          ),
-        ],
-      ),
-    ];
-  }
-
-  Future<void> _saveCutoffs(List<DeliveryCutoffRecord> updated) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _cutoffsStorageKey,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
-    if (!mounted) return;
-    setState(() => _cutoffs = updated);
+  Future<void> _saveCutoffRecord(DeliveryCutoffRecord record) async {
+    await ref.read(mvpRepositoryProvider).saveDeliveryCutoff(record);
+    await _loadLocalData();
   }
 
   void _showToast(String message) {
@@ -307,10 +196,7 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
           : cutoff.confirmedAt,
     );
 
-    final updatedList = _cutoffs
-        .map((item) => item.id == cutoff.id ? updatedCutoff : item)
-        .toList();
-    await _saveCutoffs(updatedList);
+    await _saveCutoffRecord(updatedCutoff);
     _showToast('Corte ${cutoff.folio} actualizado con éxito');
     if (result.openManifestOnSave && mounted) {
       _openManifestPreview(updatedCutoff);
@@ -356,7 +242,7 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
       confirmedAt: result.confirmImmediately ? createdNow : null,
     );
 
-    await _saveCutoffs([newCutoff, ..._cutoffs]);
+    await _saveCutoffRecord(newCutoff);
     _showToast(
       result.confirmImmediately
           ? 'Corte $folio confirmado (salida DELIVERY_OUT registrada)'
@@ -448,17 +334,11 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
       if (proceed != true) return;
     }
 
-    final updated = _cutoffs
-        .map(
-          (item) => item.id == cutoff.id
-              ? item.copyWith(
-                  status: DeliveryCutoffStatus.confirmed,
-                  confirmedAt: DateTime.now(),
-                )
-              : item,
-        )
-        .toList();
-    await _saveCutoffs(updated);
+    final confirmedRecord = cutoff.copyWith(
+      status: DeliveryCutoffStatus.confirmed,
+      confirmedAt: DateTime.now(),
+    );
+    await _saveCutoffRecord(confirmedRecord);
     _showToast('Corte ${cutoff.folio} confirmado con éxito');
   }
 
@@ -498,14 +378,9 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
     );
     if (confirm != true) return;
 
-    final updated = _cutoffs
-        .map(
-          (item) => item.id == cutoff.id
-              ? item.copyWith(status: DeliveryCutoffStatus.cancelled)
-              : item,
-        )
-        .toList();
-    await _saveCutoffs(updated);
+    final cancelledRecord =
+        cutoff.copyWith(status: DeliveryCutoffStatus.cancelled);
+    await _saveCutoffRecord(cancelledRecord);
     _showToast('Corte ${cutoff.folio} marcado como cancelado');
   }
 

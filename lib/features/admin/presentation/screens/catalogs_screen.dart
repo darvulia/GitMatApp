@@ -1,13 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
 import '../../../../database/app_database.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
@@ -18,40 +17,6 @@ import 'admin_screen.dart';
 import 'buyers_catalog_screen.dart';
 import 'materials_catalog_screen.dart';
 import 'sellers_catalog_screen.dart';
-
-class _CatalogPartnerEntry {
-  final String id;
-  final String name;
-  final String phone;
-  final String notes;
-  final bool isActive;
-
-  const _CatalogPartnerEntry({
-    required this.id,
-    required this.name,
-    this.phone = '',
-    this.notes = '',
-    this.isActive = true,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'phone': phone,
-        'notes': notes,
-        'isActive': isActive,
-      };
-
-  factory _CatalogPartnerEntry.fromJson(Map<String, dynamic> json) {
-    return _CatalogPartnerEntry(
-      id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? '',
-      phone: json['phone'] as String? ?? '',
-      notes: json['notes'] as String? ?? '',
-      isActive: json['isActive'] as bool? ?? true,
-    );
-  }
-}
 
 class _CatalogModuleSpec {
   final String id;
@@ -100,16 +65,13 @@ class CatalogsScreen extends ConsumerStatefulWidget {
 }
 
 class _CatalogsScreenState extends ConsumerState<CatalogsScreen> {
-  static const String _sellersStorageKey = 'mvp_catalog_sellers_v1';
-  static const String _buyersStorageKey = 'mvp_catalog_buyers_v1';
-
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String? _toastMessage;
   Timer? _toastTimer;
 
-  List<_CatalogPartnerEntry> _sellers = const [];
-  List<_CatalogPartnerEntry> _buyers = const [];
+  List<Seller> _sellers = const [];
+  List<Buyer> _buyers = const [];
   DateTime _lastUpdatedAt = DateTime.now();
 
   @override
@@ -126,70 +88,9 @@ class _CatalogsScreenState extends ConsumerState<CatalogsScreen> {
   }
 
   Future<void> _loadLocalCatalogEntities() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final sellersJson = prefs.getString(_sellersStorageKey);
-    final buyersJson = prefs.getString(_buyersStorageKey);
-
-    List<_CatalogPartnerEntry> loadedSellers;
-    if (sellersJson != null && sellersJson.isNotEmpty) {
-      final decoded = jsonDecode(sellersJson) as List<dynamic>;
-      loadedSellers = decoded
-          .map((e) => _CatalogPartnerEntry.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } else {
-      loadedSellers = const [
-        _CatalogPartnerEntry(
-          id: 'sel-1',
-          name: 'Don Pepe - Chatarra',
-          phone: '81 1234 5678',
-          notes: 'Recolector frecuente de cobre y bronce',
-        ),
-        _CatalogPartnerEntry(
-          id: 'sel-2',
-          name: 'Taller Mecánico El Sol',
-          phone: '81 8765 4321',
-          notes: 'Aluminio perfil, bote y radiadores',
-        ),
-        _CatalogPartnerEntry(
-          id: 'sel-3',
-          name: 'Reciclados San Nicolás',
-          phone: '81 2233 4455',
-          notes: 'Acero estructural y chatarra mixta',
-        ),
-      ];
-      await prefs.setString(
-        _sellersStorageKey,
-        jsonEncode(loadedSellers.map((e) => e.toJson()).toList()),
-      );
-    }
-
-    List<_CatalogPartnerEntry> loadedBuyers;
-    if (buyersJson != null && buyersJson.isNotEmpty) {
-      final decoded = jsonDecode(buyersJson) as List<dynamic>;
-      loadedBuyers = decoded
-          .map((e) => _CatalogPartnerEntry.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } else {
-      loadedBuyers = const [
-        _CatalogPartnerEntry(
-          id: 'buy-1',
-          name: 'Fundición Industrial del Norte',
-          phone: '81 9000 1100',
-          notes: 'Destino principal de cobre y bronce en pacas/costales',
-        ),
-        _CatalogPartnerEntry(
-          id: 'buy-2',
-          name: 'Siderúrgica Metálica Central',
-          phone: '81 9000 2200',
-          notes: 'Recepción de acero y aluminio limpio (0% merma)',
-        ),
-      ];
-      await prefs.setString(
-        _buyersStorageKey,
-        jsonEncode(loadedBuyers.map((e) => e.toJson()).toList()),
-      );
-    }
+    final repo = ref.read(mvpRepositoryProvider);
+    final loadedSellers = await repo.getSellers();
+    final loadedBuyers = await repo.getBuyers();
 
     if (!mounted) return;
     setState(() {

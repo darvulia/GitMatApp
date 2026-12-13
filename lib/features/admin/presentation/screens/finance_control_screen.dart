@@ -1,16 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
@@ -36,10 +35,6 @@ class FinanceControlScreen extends ConsumerStatefulWidget {
 }
 
 class _FinanceControlScreenState extends ConsumerState<FinanceControlScreen> {
-  static const String _openingBalanceKey = 'mvp_cash_opening_balance_cents_v1';
-  static const String _manualMovementsKey = 'mvp_cash_manual_movements_v1';
-  static const String _cashCutsKey = 'mvp_cash_cuts_history_v1';
-
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   _FinanceFilterTab _activeFilter = _FinanceFilterTab.all;
@@ -65,92 +60,33 @@ class _FinanceControlScreenState extends ConsumerState<FinanceControlScreen> {
   }
 
   Future<void> _loadLocalFinanceState() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedOpening = prefs.getInt(_openingBalanceKey);
-    final savedMovements = prefs.getString(_manualMovementsKey);
-    final savedCuts = prefs.getString(_cashCutsKey);
-
-    List<CashMovementRecord> loadedMovements;
-    if (savedMovements != null && savedMovements.isNotEmpty) {
-      final decoded = jsonDecode(savedMovements) as List<dynamic>;
-      loadedMovements = decoded
-          .map((e) => CashMovementRecord.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } else {
-      final now = DateTime.now();
-      loadedMovements = [
-        CashMovementRecord(
-          id: 'mov-seed-inflow',
-          folio: 'MOV-002',
-          direction: CashMovementDirection.inflow,
-          amountCents: 1500000, // $15,000.00
-          paymentMethod: CashPaymentMethod.cash,
-          category: 'Remesa / Refuerzo',
-          title: 'Inyección Liquidez - Fondo Operativo',
-          description: 'Refuerzo de efectivo para compras del día',
-          referenceType: 'MANUAL_INFLOW',
-          createdAt: DateTime(now.year, now.month, now.day, 9, 45),
-        ),
-        CashMovementRecord(
-          id: 'mov-seed-expense',
-          folio: 'MOV-001',
-          direction: CashMovementDirection.outflow,
-          amountCents: 65000, // $650.00
-          paymentMethod: CashPaymentMethod.cash,
-          category: 'Flete / Combustible',
-          title: 'Combustible Camioneta Flete',
-          description: 'Vale de Combustible #042 • Recolección',
-          referenceType: 'MANUAL_EXPENSE',
-          createdAt: DateTime(now.year, now.month, now.day, 8, 50),
-        ),
-      ];
-      await prefs.setString(
-        _manualMovementsKey,
-        jsonEncode(loadedMovements.map((e) => e.toJson()).toList()),
-      );
-    }
-
-    List<CashCutRecord> loadedCuts = const [];
-    if (savedCuts != null && savedCuts.isNotEmpty) {
-      final decoded = jsonDecode(savedCuts) as List<dynamic>;
-      loadedCuts = decoded
-          .map((e) => CashCutRecord.fromJson(e as Map<String, dynamic>))
-          .toList();
-    }
+    final repo = ref.read(mvpRepositoryProvider);
+    final savedOpening = await repo.getOpeningBalanceCents();
+    final loadedMovements = await repo.getManualCashMovements();
+    final loadedCuts = await repo.getCashCuts();
 
     if (!mounted) return;
     setState(() {
-      _openingBalanceCents = savedOpening ?? 2000000;
+      _openingBalanceCents = savedOpening;
       _manualMovements = loadedMovements;
       _cashCuts = loadedCuts;
     });
   }
 
   Future<void> _saveOpeningBalance(int newCents) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_openingBalanceKey, newCents);
+    await ref.read(mvpRepositoryProvider).updateOpeningBalanceCents(newCents);
     if (!mounted) return;
     setState(() => _openingBalanceCents = newCents);
   }
 
-  Future<void> _saveManualMovements(List<CashMovementRecord> updated) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _manualMovementsKey,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
-    if (!mounted) return;
-    setState(() => _manualMovements = updated);
+  Future<void> _insertManualMovement(CashMovementRecord record) async {
+    await ref.read(mvpRepositoryProvider).insertCashMovement(record);
+    await _loadLocalFinanceState();
   }
 
-  Future<void> _saveCashCuts(List<CashCutRecord> updated) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _cashCutsKey,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
-    if (!mounted) return;
-    setState(() => _cashCuts = updated);
+  Future<void> _insertCashCut(CashCutRecord cut) async {
+    await ref.read(mvpRepositoryProvider).insertCashCut(cut);
+    await _loadLocalFinanceState();
   }
 
   void _showToast(String message) {
@@ -189,7 +125,7 @@ class _FinanceControlScreenState extends ConsumerState<FinanceControlScreen> {
       createdAt: now,
     );
 
-    await _saveManualMovements([record, ..._manualMovements]);
+    await _insertManualMovement(record);
     _showToast(
       result.direction == CashMovementDirection.inflow
           ? 'Ingreso ${NumberFormatter.formatCurrency(result.amountCents / 100.0)} registrado en Caja Única'
@@ -300,7 +236,7 @@ class _FinanceControlScreenState extends ConsumerState<FinanceControlScreen> {
     );
     if (newCut == null) return;
 
-    await _saveCashCuts([newCut, ..._cashCuts]);
+    await _insertCashCut(newCut);
     _showToast('Corte ${newCut.folio} registrado (Diff: ${NumberFormatter.formatCurrency(newCut.differenceCents / 100.0)})');
   }
 

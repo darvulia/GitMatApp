@@ -1,13 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/constants/material_types.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../database/app_database.dart';
+import '../../../../database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
@@ -41,7 +40,6 @@ class AdminScreen extends ConsumerStatefulWidget {
 
 class _AdminScreenState extends ConsumerState<AdminScreen> {
   static const int _defaultOpeningBalanceCents = 5000000; // $50,000.00 MXN caja única
-  static const String _priceListsStorageKey = 'mvp_catalog_price_lists_v1';
 
   String? _activeToastMessage;
   Timer? _toastTimer;
@@ -54,15 +52,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   }
 
   Future<void> _loadPriceListsCount() async {
-    final prefs = await SharedPreferences.getInstance();
-    final listsJson = prefs.getString(_priceListsStorageKey);
-    if (listsJson != null && listsJson.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(listsJson) as List<dynamic>;
-        if (mounted) {
-          setState(() => _priceListsCount = decoded.length);
-        }
-      } catch (_) {}
+    final count =
+        await ref.read(mvpRepositoryProvider).getActivePriceListsCount();
+    if (mounted) {
+      setState(() => _priceListsCount = count);
     }
   }
 
