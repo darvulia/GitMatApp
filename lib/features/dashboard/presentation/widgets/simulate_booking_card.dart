@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/material_types.dart';
-import '../../../../core/theme/app_colors.dart';
+import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/number_formatter.dart';
 import 'package:matapp/features/purchases/presentation/screens/new_purchase_screen.dart';
 

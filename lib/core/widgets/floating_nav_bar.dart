@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../../app/theme/app_colors.dart';
 
 /// Barra de Navegación Inferior Flotante Oficial de MatApp ("Floating Amber Pill Nav")
 /// Diseño: Cápsula flotante redondeada en las 4 esquinas con margen lateral e inferior,

@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart';
 import '../../../../core/constants/material_types.dart';
-import '../../../../database/app_database.dart';
+import '../../../../core/database/app_database.dart';
 import '../../domain/entities/purchase_item.dart';
 import '../../domain/repositories/purchases_repository.dart';
 import '../datasources/purchases_local_ds.dart';

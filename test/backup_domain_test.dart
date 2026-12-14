@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matapp/features/admin/domain/entities/backup_history_record.dart';
+import 'package:matapp/features/backup/domain/entities/backup_history_record.dart';
 
 void main() {
   group('BackupDomain MVP v1.0 Tests', () {

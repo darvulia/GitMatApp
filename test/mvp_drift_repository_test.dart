@@ -1,10 +1,10 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matapp/database/app_database.dart';
-import 'package:matapp/database/mvp_repository.dart';
-import 'package:matapp/features/admin/domain/entities/cash_register_models.dart';
-import 'package:matapp/features/admin/domain/entities/delivery_cutoff.dart';
+import 'package:matapp/core/database/app_database.dart';
+import 'package:matapp/core/database/mvp_repository.dart';
+import 'package:matapp/features/cash/domain/entities/cash_register_models.dart';
+import 'package:matapp/features/delivery/domain/entities/delivery_cutoff.dart';
 
 void main() {
   late AppDatabase db;

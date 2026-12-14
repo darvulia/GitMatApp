@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matapp/features/admin/domain/entities/cash_register_models.dart';
+import 'package:matapp/features/cash/domain/entities/cash_register_models.dart';
 
 void main() {
   group('CashRegisterDomain MVP v1.0 Tests', () {

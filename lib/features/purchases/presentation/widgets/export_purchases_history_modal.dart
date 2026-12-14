@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_colors.dart';
+import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/number_formatter.dart';
 
 /// Formato de exportación local 100% offline para el historial de compras.

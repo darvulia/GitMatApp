@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/material_types.dart';
-import '../../../../core/theme/app_colors.dart';
+import '../../../../core/database/database_provider.dart';
+import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/number_formatter.dart';
-import '../../../../database/app_database.dart';
-import '../../../../database/mvp_repository.dart';
+import '../../../../core/database/app_database.dart';
+import '../../../../core/database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
@@ -14,11 +15,11 @@ import '../../../reports/presentation/screens/reports_screen.dart';
 import '../../../waste/presentation/screens/waste_list_screen.dart';
 import '../widgets/admin_hero_banner.dart';
 import '../widgets/admin_module_tile.dart';
-import 'catalogs_screen.dart';
-import 'delivery_cutoffs_screen.dart';
-import 'finance_control_screen.dart';
-import 'local_backup_screen.dart';
-import 'price_lists_screen.dart';
+import '../../../backup/presentation/screens/local_backup_screen.dart';
+import '../../../cash/presentation/screens/finance_control_screen.dart';
+import '../../../catalogs/presentation/screens/catalogs_screen.dart';
+import '../../../delivery/presentation/screens/delivery_cutoffs_screen.dart';
+import '../../../price_lists/presentation/screens/price_lists_screen.dart';
 
 /// Stream reactivo del catálogo de materiales almacenado en SQLite (`materialsTable`)
 final adminMaterialsStreamProvider = StreamProvider.autoDispose<List<MaterialsTableData>>((ref) {

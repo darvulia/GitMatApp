@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matapp/features/admin/domain/entities/delivery_cutoff.dart';
+import 'package:matapp/features/delivery/domain/entities/delivery_cutoff.dart';
 
 void main() {
   group('DeliveryCutoffDomain MVP v1.0 Tests', () {

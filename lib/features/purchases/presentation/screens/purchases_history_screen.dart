@@ -7,11 +7,11 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/constants/material_types.dart';
-import '../../../../core/theme/app_colors.dart';
+import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
-import '../../../../database/mvp_repository.dart';
+import '../../../../core/database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../domain/entities/purchase_item.dart';
 import '../providers/purchases_provider.dart';

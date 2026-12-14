@@ -1,16 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../database/app_database.dart';
+import '../../../../core/database/database_provider.dart';
 import '../../data/datasources/purchases_local_ds.dart';
 import '../../data/repositories/purchases_repository_impl.dart';
 import '../../domain/entities/purchase_item.dart';
 import '../../domain/repositories/purchases_repository.dart';
-
-/// Instancia única de la base de datos SQLite local
-final databaseProvider = Provider<AppDatabase>((ref) {
-  final db = AppDatabase();
-  ref.onDispose(() => db.close());
-  return db;
-});
 
 /// Data source local de compras
 final purchasesLocalDataSourceProvider = Provider<PurchasesLocalDataSource>((ref) {
