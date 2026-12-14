@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 
 import '../constants/app_constants.dart';
+import '../utils/uuid_generator.dart';
 import 'migrations/app_database_migrations.dart';
 import 'tables/legacy/materials_table.dart';
 import 'tables/legacy/purchases_table.dart';
@@ -104,27 +105,28 @@ class AppDatabase extends _$AppDatabase {
   Future<void> _seedMvpTablesIfEmpty() async {
     final nowIso = DateTime.now().toIso8601String();
 
-    final existingClassifications =
+    // 1. Clasificaciones (UUID v4)
+    var existingClassifications =
         await select(materialClassifications).get();
     if (existingClassifications.isEmpty) {
       await batch((b) {
         b.insertAll(materialClassifications, [
           MaterialClassificationsCompanion.insert(
-            id: 'cls-non-ferrous',
+            id: UuidGenerator.v4(),
             name: 'No Ferrosos',
             description: const Value('Cobre, Bronce, Aluminio'),
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           MaterialClassificationsCompanion.insert(
-            id: 'cls-ferrous',
+            id: UuidGenerator.v4(),
             name: 'Ferrosos',
             description: const Value('Acero estructural y chatarra'),
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           MaterialClassificationsCompanion.insert(
-            id: 'cls-alloys',
+            id: UuidGenerator.v4(),
             name: 'Aleaciones',
             description: const Value('Bronce amarillo, latón y aleaciones'),
             createdAt: nowIso,
@@ -132,15 +134,28 @@ class AppDatabase extends _$AppDatabase {
           ),
         ]);
       });
+      existingClassifications = await select(materialClassifications).get();
     }
 
-    final existingMats = await select(catalogMaterials).get();
+    String findClassId(String name) {
+      for (final c in existingClassifications) {
+        if (c.name.toLowerCase() == name.toLowerCase()) return c.id;
+      }
+      return existingClassifications.first.id;
+    }
+
+    final nonFerrousId = findClassId('No Ferrosos');
+    final ferrousId = findClassId('Ferrosos');
+    final alloysId = findClassId('Aleaciones');
+
+    // 2. Materiales del catálogo (UUID v4; código de negocio en `code`)
+    var existingMats = await select(catalogMaterials).get();
     if (existingMats.isEmpty) {
       await batch((b) {
         b.insertAll(catalogMaterials, [
           CatalogMaterialsCompanion.insert(
-            id: 'cobre',
-            classificationId: 'cls-non-ferrous',
+            id: UuidGenerator.v4(),
+            classificationId: nonFerrousId,
             code: const Value('CU-01'),
             name: 'Cobre de 1ra',
             description: const Value('Hilo limpio, tubo desnudo brillante'),
@@ -151,8 +166,8 @@ class AppDatabase extends _$AppDatabase {
             updatedAt: nowIso,
           ),
           CatalogMaterialsCompanion.insert(
-            id: 'bronce',
-            classificationId: 'cls-alloys',
+            id: UuidGenerator.v4(),
+            classificationId: alloysId,
             code: const Value('BZ-01'),
             name: 'Bronce Pesado',
             description: const Value('Pieza sólida o viruta limpia'),
@@ -163,8 +178,8 @@ class AppDatabase extends _$AppDatabase {
             updatedAt: nowIso,
           ),
           CatalogMaterialsCompanion.insert(
-            id: 'aluminio',
-            classificationId: 'cls-non-ferrous',
+            id: UuidGenerator.v4(),
+            classificationId: nonFerrousId,
             code: const Value('AL-01'),
             name: 'Aluminio Perfil',
             description: const Value('Perfil, bote prensado y grueso'),
@@ -175,8 +190,8 @@ class AppDatabase extends _$AppDatabase {
             updatedAt: nowIso,
           ),
           CatalogMaterialsCompanion.insert(
-            id: 'acero',
-            classificationId: 'cls-ferrous',
+            id: UuidGenerator.v4(),
+            classificationId: ferrousId,
             code: const Value('FE-01'),
             name: 'Acero Estructural',
             description: const Value('Chatarra pesada y acero mixto'),
@@ -188,14 +203,28 @@ class AppDatabase extends _$AppDatabase {
           ),
         ]);
       });
+      existingMats = await select(catalogMaterials).get();
     }
 
+    String findMatIdByCode(String code) {
+      for (final m in existingMats) {
+        if ((m.code ?? '').toUpperCase() == code.toUpperCase()) return m.id;
+      }
+      return existingMats.first.id;
+    }
+
+    final cobreId = findMatIdByCode('CU-01');
+    final bronceId = findMatIdByCode('BZ-01');
+    final aluminioId = findMatIdByCode('AL-01');
+    final aceroId = findMatIdByCode('FE-01');
+
+    // 3. Vendedores (UUID v4)
     final existingSellers = await select(sellers).get();
     if (existingSellers.isEmpty) {
       await batch((b) {
         b.insertAll(sellers, [
           SellersCompanion.insert(
-            id: 'sel-1',
+            id: UuidGenerator.v4(),
             name: 'Don Pepe - Chatarra',
             phone: const Value('81 1234 5678'),
             notes: const Value('Recolector frecuente de cobre y bronce'),
@@ -203,7 +232,7 @@ class AppDatabase extends _$AppDatabase {
             updatedAt: nowIso,
           ),
           SellersCompanion.insert(
-            id: 'sel-2',
+            id: UuidGenerator.v4(),
             name: 'Taller Mecánico El Sol',
             phone: const Value('81 8765 4321'),
             notes: const Value('Aluminio perfil, bote y radiadores'),
@@ -211,7 +240,7 @@ class AppDatabase extends _$AppDatabase {
             updatedAt: nowIso,
           ),
           SellersCompanion.insert(
-            id: 'sel-3',
+            id: UuidGenerator.v4(),
             name: 'Reciclados San Nicolás',
             phone: const Value('81 2233 4455'),
             notes: const Value('Acero estructural y chatarra mixta'),
@@ -222,12 +251,13 @@ class AppDatabase extends _$AppDatabase {
       });
     }
 
-    final existingBuyers = await select(buyers).get();
+    // 4. Compradores (UUID v4)
+    var existingBuyers = await select(buyers).get();
     if (existingBuyers.isEmpty) {
       await batch((b) {
         b.insertAll(buyers, [
           BuyersCompanion.insert(
-            id: 'buy-1',
+            id: UuidGenerator.v4(),
             name: 'Fundición Industrial del Norte',
             phone: const Value('81 9000 1100'),
             notes: const Value(
@@ -237,7 +267,7 @@ class AppDatabase extends _$AppDatabase {
             updatedAt: nowIso,
           ),
           BuyersCompanion.insert(
-            id: 'buy-2',
+            id: UuidGenerator.v4(),
             name: 'Siderúrgica Metálica Central',
             phone: const Value('81 9000 2200'),
             notes: const Value(
@@ -248,14 +278,18 @@ class AppDatabase extends _$AppDatabase {
           ),
         ]);
       });
+      existingBuyers = await select(buyers).get();
     }
 
+    // 5. Listas de precios y renglones (UUID v4)
     final existingLists = await select(priceLists).get();
     if (existingLists.isEmpty) {
+      final pl1Id = UuidGenerator.v4();
+      final pl2Id = UuidGenerator.v4();
       await batch((b) {
         b.insertAll(priceLists, [
           PriceListsCompanion.insert(
-            id: 'pl-1',
+            id: pl1Id,
             folio: 'LST-0001',
             name: 'Lista General de Patio',
             description: const Value(
@@ -267,13 +301,13 @@ class AppDatabase extends _$AppDatabase {
             updatedAt: nowIso,
           ),
           PriceListsCompanion.insert(
-            id: 'pl-2',
+            id: pl2Id,
             folio: 'LST-0002',
             name: 'Lista Mayoristas Limpio',
             description: const Value(
               'Tarifa preferencial para entregas limpias mayores a 200 kg',
             ),
-            clonedFromId: const Value('pl-1'),
+            clonedFromId: Value(pl1Id),
             isDefault: const Value(false),
             isActive: const Value(true),
             createdAt: nowIso,
@@ -282,65 +316,65 @@ class AppDatabase extends _$AppDatabase {
         ]);
         b.insertAll(priceListItems, [
           PriceListItemsCompanion.insert(
-            id: 'pli-1-cu',
-            priceListId: 'pl-1',
-            materialId: 'cobre',
+            id: UuidGenerator.v4(),
+            priceListId: pl1Id,
+            materialId: cobreId,
             pricePerKgCents: 15000,
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           PriceListItemsCompanion.insert(
-            id: 'pli-1-bz',
-            priceListId: 'pl-1',
-            materialId: 'bronce',
+            id: UuidGenerator.v4(),
+            priceListId: pl1Id,
+            materialId: bronceId,
             pricePerKgCents: 9000,
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           PriceListItemsCompanion.insert(
-            id: 'pli-1-al',
-            priceListId: 'pl-1',
-            materialId: 'aluminio',
+            id: UuidGenerator.v4(),
+            priceListId: pl1Id,
+            materialId: aluminioId,
             pricePerKgCents: 3000,
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           PriceListItemsCompanion.insert(
-            id: 'pli-1-fe',
-            priceListId: 'pl-1',
-            materialId: 'acero',
+            id: UuidGenerator.v4(),
+            priceListId: pl1Id,
+            materialId: aceroId,
             pricePerKgCents: 600,
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           PriceListItemsCompanion.insert(
-            id: 'pli-2-cu',
-            priceListId: 'pl-2',
-            materialId: 'cobre',
+            id: UuidGenerator.v4(),
+            priceListId: pl2Id,
+            materialId: cobreId,
             pricePerKgCents: 15800,
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           PriceListItemsCompanion.insert(
-            id: 'pli-2-bz',
-            priceListId: 'pl-2',
-            materialId: 'bronce',
+            id: UuidGenerator.v4(),
+            priceListId: pl2Id,
+            materialId: bronceId,
             pricePerKgCents: 9600,
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           PriceListItemsCompanion.insert(
-            id: 'pli-2-al',
-            priceListId: 'pl-2',
-            materialId: 'aluminio',
+            id: UuidGenerator.v4(),
+            priceListId: pl2Id,
+            materialId: aluminioId,
             pricePerKgCents: 3300,
             createdAt: nowIso,
             updatedAt: nowIso,
           ),
           PriceListItemsCompanion.insert(
-            id: 'pli-2-fe',
-            priceListId: 'pl-2',
-            materialId: 'acero',
+            id: UuidGenerator.v4(),
+            priceListId: pl2Id,
+            materialId: aceroId,
             pricePerKgCents: 650,
             createdAt: nowIso,
             updatedAt: nowIso,
@@ -349,11 +383,17 @@ class AppDatabase extends _$AppDatabase {
       });
     }
 
+    // 6. Caja única, categorías y movimientos semilla (UUID v4)
     final existingRegister = await select(cashRegister).get();
     if (existingRegister.isEmpty) {
+      final cashRegId = UuidGenerator.v4();
+      final catReinforceId = UuidGenerator.v4();
+      final catFuelId = UuidGenerator.v4();
+      final catOpId = UuidGenerator.v4();
+
       await into(cashRegister).insert(
         CashRegisterCompanion.insert(
-          id: 'cash-main',
+          id: cashRegId,
           openingBalanceCents: 2000000, // $20,000.00 MXN
           openedAt: nowIso,
           createdAt: nowIso,
@@ -362,17 +402,17 @@ class AppDatabase extends _$AppDatabase {
       await batch((b) {
         b.insertAll(cashMovementCategories, [
           CashMovementCategoriesCompanion.insert(
-            id: 'cat-inflow-reinforce',
+            id: catReinforceId,
             name: 'Remesa / Refuerzo',
             direction: 'INFLOW',
           ),
           CashMovementCategoriesCompanion.insert(
-            id: 'cat-outflow-fuel',
+            id: catFuelId,
             name: 'Flete / Combustible',
             direction: 'OUTFLOW',
           ),
           CashMovementCategoriesCompanion.insert(
-            id: 'cat-outflow-op',
+            id: catOpId,
             name: 'Gasto Operativo',
             direction: 'OUTFLOW',
           ),
@@ -380,10 +420,10 @@ class AppDatabase extends _$AppDatabase {
         final now = DateTime.now();
         b.insertAll(cashMovements, [
           CashMovementsCompanion.insert(
-            id: 'mov-seed-inflow',
+            id: UuidGenerator.v4(),
             folio: 'MOV-002',
-            cashRegisterId: 'cash-main',
-            categoryId: const Value('cat-inflow-reinforce'),
+            cashRegisterId: cashRegId,
+            categoryId: Value(catReinforceId),
             direction: 'INFLOW',
             amountCents: 1500000,
             paymentMethod: const Value('CASH'),
@@ -395,10 +435,10 @@ class AppDatabase extends _$AppDatabase {
             createdAt: nowIso,
           ),
           CashMovementsCompanion.insert(
-            id: 'mov-seed-expense',
+            id: UuidGenerator.v4(),
             folio: 'MOV-001',
-            cashRegisterId: 'cash-main',
-            categoryId: const Value('cat-outflow-fuel'),
+            cashRegisterId: cashRegId,
+            categoryId: Value(catFuelId),
             direction: 'OUTFLOW',
             amountCents: 65000,
             paymentMethod: const Value('CASH'),
@@ -413,6 +453,7 @@ class AppDatabase extends _$AppDatabase {
       });
     }
 
+    // 7. Cortes de entrega y paquetes semilla (UUID v4)
     final existingCutoffs = await select(deliveryCutoffs).get();
     if (existingCutoffs.isEmpty) {
       final now = DateTime.now();
@@ -420,13 +461,16 @@ class AppDatabase extends _$AppDatabase {
       final morningIso = todayMorning.toIso8601String();
       final folio =
           'ENT-${todayMorning.year}${todayMorning.month.toString().padLeft(2, '0')}${todayMorning.day.toString().padLeft(2, '0')}-0089';
+      final cutoffId = UuidGenerator.v4();
+      final firstBuyer =
+          existingBuyers.isNotEmpty ? existingBuyers.first : null;
 
       await into(deliveryCutoffs).insert(
         DeliveryCutoffsCompanion.insert(
-          id: 'ent-seed-89',
+          id: cutoffId,
           folio: folio,
-          buyerId: const Value('buy-1'),
-          buyerName: const Value('Fundición Industrial del Norte'),
+          buyerId: Value(firstBuyer?.id),
+          buyerName: Value(firstBuyer?.name ?? 'Fundición Industrial del Norte'),
           destinationName: 'Fundidora Metales del Norte S.A.',
           deliveryDate: morningIso,
           status: 'CONFIRMED',
@@ -439,9 +483,9 @@ class AppDatabase extends _$AppDatabase {
       await batch((b) {
         b.insertAll(deliveryPackages, [
           DeliveryPackagesCompanion.insert(
-            id: 'pkg-seed-1',
-            deliveryCutoffId: 'ent-seed-89',
-            materialId: 'cobre',
+            id: UuidGenerator.v4(),
+            deliveryCutoffId: cutoffId,
+            materialId: cobreId,
             materialName: 'Cobre de 1ra',
             materialSymbol: 'Cu',
             classificationLabel: const Value('Grado A 99.9%'),
@@ -454,9 +498,9 @@ class AppDatabase extends _$AppDatabase {
             createdAt: morningIso,
           ),
           DeliveryPackagesCompanion.insert(
-            id: 'pkg-seed-2',
-            deliveryCutoffId: 'ent-seed-89',
-            materialId: 'aluminio',
+            id: UuidGenerator.v4(),
+            deliveryCutoffId: cutoffId,
+            materialId: aluminioId,
             materialName: 'Aluminio Perfil',
             materialSymbol: 'Al',
             classificationLabel: const Value('6063 T5'),

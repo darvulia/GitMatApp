@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_provider.dart';
+import '../../../../core/utils/uuid_generator.dart';
 import '../../domain/entities/cash_register_models.dart';
 
 final cashRepositoryProvider = Provider<CashRepository>((ref) {
@@ -15,15 +16,37 @@ class CashRepository {
 
   CashRepository(this.db);
 
+  Future<String> getActiveCashRegisterId() async {
+    final openRows = await (db.select(db.cashRegister)
+          ..orderBy([(t) => OrderingTerm.desc(t.isOpen)])
+          ..limit(1))
+        .get();
+    if (openRows.isNotEmpty) return openRows.first.id;
+
+    final newId = UuidGenerator.v4();
+    final nowIso = DateTime.now().toIso8601String();
+    await db.into(db.cashRegister).insert(
+          CashRegisterCompanion.insert(
+            id: newId,
+            openingBalanceCents: 2000000,
+            openedAt: nowIso,
+            createdAt: nowIso,
+          ),
+        );
+    return newId;
+  }
+
   Future<int> getOpeningBalanceCents() async {
+    final registerId = await getActiveCashRegisterId();
     final row = await (db.select(db.cashRegister)
-          ..where((t) => t.id.equals('cash-main')))
+          ..where((t) => t.id.equals(registerId)))
         .getSingleOrNull();
     return row?.openingBalanceCents ?? 2000000;
   }
 
   Future<void> updateOpeningBalanceCents(int newCents) async {
-    await (db.update(db.cashRegister)..where((t) => t.id.equals('cash-main')))
+    final registerId = await getActiveCashRegisterId();
+    await (db.update(db.cashRegister)..where((t) => t.id.equals(registerId)))
         .write(CashRegisterCompanion(openingBalanceCents: Value(newCents)));
   }
 
@@ -56,11 +79,13 @@ class CashRepository {
     if (!CashRegisterDomain.isValidMovementAmountCents(record.amountCents)) {
       throw ArgumentError('amount_cents debe ser mayor a 0');
     }
+    final registerId = await getActiveCashRegisterId();
+    final id = UuidGenerator.isValid(record.id) ? record.id : UuidGenerator.v4();
     await db.into(db.cashMovements).insert(
           CashMovementsCompanion.insert(
-            id: record.id,
+            id: id,
             folio: record.folio,
-            cashRegisterId: 'cash-main',
+            cashRegisterId: registerId,
             direction: record.direction.code,
             amountCents: record.amountCents,
             paymentMethod: Value(record.paymentMethod.code),
@@ -98,11 +123,13 @@ class CashRepository {
   }
 
   Future<void> insertCashCut(CashCutRecord cut) async {
+    final registerId = await getActiveCashRegisterId();
+    final id = UuidGenerator.isValid(cut.id) ? cut.id : UuidGenerator.v4();
     await db.into(db.cashCuts).insert(
           CashCutsCompanion.insert(
-            id: cut.id,
+            id: id,
             folio: cut.folio,
-            cashRegisterId: 'cash-main',
+            cashRegisterId: registerId,
             cutDate: cut.cutDate.toIso8601String(),
             openingBalanceCents: cut.openingBalanceCents,
             totalInflowsCents: cut.totalInflowsCents,

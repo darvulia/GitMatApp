@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_provider.dart';
+import '../../../../core/utils/uuid_generator.dart';
 
 final purchaseTicketsRepositoryProvider =
     Provider<PurchaseTicketsRepository>((ref) {
@@ -115,11 +116,30 @@ class PurchaseTicketsRepository {
 
     final nowIso = DateTime.now().toIso8601String();
     final purchaseDateIso = purchaseDate.toIso8601String();
+    final ticketUuid = UuidGenerator.isValid(id) ? id : UuidGenerator.v4();
 
     await db.transaction(() async {
+      final registerRows = await (db.select(db.cashRegister)
+            ..orderBy([(t) => OrderingTerm.desc(t.isOpen)])
+            ..limit(1))
+          .get();
+      final cashRegisterId = registerRows.isNotEmpty
+          ? registerRows.first.id
+          : UuidGenerator.v4();
+      if (registerRows.isEmpty) {
+        await db.into(db.cashRegister).insert(
+              CashRegisterCompanion.insert(
+                id: cashRegisterId,
+                openingBalanceCents: 2000000,
+                openedAt: nowIso,
+                createdAt: nowIso,
+              ),
+            );
+      }
+
       await db.into(db.purchaseTickets).insert(
             PurchaseTicketsCompanion.insert(
-              id: id,
+              id: ticketUuid,
               folio: folio,
               sellerId: Value(sellerId),
               sellerName: Value(sellerName),
@@ -141,10 +161,12 @@ class PurchaseTicketsRepository {
           );
 
       for (final item in items) {
+        final itemUuid =
+            UuidGenerator.isValid(item.id) ? item.id : UuidGenerator.v4();
         await db.into(db.purchaseTicketItems).insert(
               PurchaseTicketItemsCompanion.insert(
-                id: item.id,
-                purchaseTicketId: id,
+                id: itemUuid,
+                purchaseTicketId: ticketUuid,
                 materialId: item.materialId,
                 materialCode: Value(item.materialCode),
                 materialName: Value(item.materialName),
@@ -167,12 +189,12 @@ class PurchaseTicketsRepository {
         if (item.netWeightGrams > 0) {
           await db.into(db.inventoryMovements).insert(
                 InventoryMovementsCompanion.insert(
-                  id: 'inv-pur-${item.id}',
+                  id: UuidGenerator.v4(),
                   materialId: item.materialId,
                   movementType: 'PURCHASE_IN',
                   quantityGrams: item.netWeightGrams,
                   referenceType: 'PURCHASE_TICKET',
-                  referenceId: id,
+                  referenceId: ticketUuid,
                   notes: Value('Compra $folio (${item.materialName})'),
                   createdAt: nowIso,
                 ),
@@ -182,14 +204,14 @@ class PurchaseTicketsRepository {
 
       await db.into(db.cashMovements).insert(
             CashMovementsCompanion.insert(
-              id: 'cash-pur-$id',
+              id: UuidGenerator.v4(),
               folio: folio,
-              cashRegisterId: 'cash-main',
+              cashRegisterId: cashRegisterId,
               direction: 'OUTFLOW',
               amountCents: totalPaidCents,
               paymentMethod: Value(paymentMethod),
               referenceType: const Value('PURCHASE_TICKET'),
-              referenceId: Value(id),
+              referenceId: Value(ticketUuid),
               title: 'Compra $folio',
               description: sellerName != null && sellerName.isNotEmpty
                   ? 'Compra a $sellerName ($folio)'
@@ -268,7 +290,7 @@ class PurchaseTicketsRepository {
         if (item.netWeightGrams > 0) {
           await db.into(db.inventoryMovements).insert(
                 InventoryMovementsCompanion.insert(
-                  id: 'inv-can-pur-${item.id}',
+                  id: UuidGenerator.v4(),
                   materialId: item.materialId,
                   movementType: 'CANCELLATION_OUT',
                   quantityGrams: item.netWeightGrams,
@@ -281,15 +303,23 @@ class PurchaseTicketsRepository {
         }
       }
 
+      final registerRows = await (db.select(db.cashRegister)
+            ..orderBy([(t) => OrderingTerm.desc(t.isOpen)])
+            ..limit(1))
+          .get();
+      final cashRegisterId = registerRows.isNotEmpty
+          ? registerRows.first.id
+          : null;
+
       final refundCents = ticket.totalPaidCents > 0
           ? ticket.totalPaidCents
           : ticket.totalPayableCents;
-      if (refundCents > 0) {
+      if (refundCents > 0 && cashRegisterId != null) {
         await db.into(db.cashMovements).insert(
               CashMovementsCompanion.insert(
-                id: 'cash-can-pur-$ticketId',
+                id: UuidGenerator.v4(),
                 folio: '${ticket.folio}-REV',
-                cashRegisterId: 'cash-main',
+                cashRegisterId: cashRegisterId,
                 direction: 'INFLOW',
                 amountCents: refundCents,
                 paymentMethod: Value(ticket.paymentMethod),
@@ -319,10 +349,18 @@ class PurchaseTicketsRepository {
     final rows = await (db.select(db.purchaseTickets)
           ..where((t) => t.status.equals('CANCELLED')))
         .get();
-    return rows
-        .map((r) => int.tryParse(r.id.replaceFirst('legacy-', '')))
-        .whereType<int>()
-        .toSet();
+    final ids = <int>{};
+    for (final r in rows) {
+      final fromNotes = r.notes != null && r.notes!.startsWith('legacy-')
+          ? int.tryParse(r.notes!.replaceFirst('legacy-', ''))
+          : null;
+      final fromId = r.id.startsWith('legacy-')
+          ? int.tryParse(r.id.replaceFirst('legacy-', ''))
+          : null;
+      final parsed = fromNotes ?? fromId;
+      if (parsed != null) ids.add(parsed);
+    }
+    return ids;
   }
 
   Future<void> markLegacyPurchaseCancelled({
@@ -334,15 +372,16 @@ class PurchaseTicketsRepository {
     await db.transaction(() async {
       await db.into(db.purchaseTickets).insertOnConflictUpdate(
             PurchaseTicketsCompanion.insert(
-              id: 'legacy-$legacyId',
+              id: UuidGenerator.v4(),
               folio: folio,
-              sellerId: const Value('sel-1'),
+              sellerId: const Value(null),
               purchaseDate: nowIso,
               subtotalCents: totalCents,
               totalPayableCents: totalCents,
               totalPaidCents: Value(totalCents),
               paymentMethod: 'CASH',
               status: 'CANCELLED',
+              notes: Value('legacy-$legacyId'),
               createdAt: nowIso,
               cancelledAt: Value(nowIso),
             ),

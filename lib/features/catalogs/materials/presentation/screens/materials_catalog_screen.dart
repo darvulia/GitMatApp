@@ -3,12 +3,13 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../../core/database/database_provider.dart';
 import '../../../../../app/theme/app_colors.dart';
+import '../../../../../core/database/app_database.dart';
+import '../../../../../core/database/database_provider.dart';
 import '../../../../../core/utils/date_formatter.dart';
 import '../../../../../core/utils/number_formatter.dart';
 import '../../../../../core/widgets/floating_nav_bar.dart';
-import '../../../../../core/database/app_database.dart';
+import '../../../data/repositories/catalogs_repository.dart';
 import '../../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../../purchases/domain/entities/purchase_item.dart';
 import '../../../../purchases/presentation/providers/purchases_provider.dart';
@@ -77,25 +78,50 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
     super.dispose();
   }
 
+  final Map<int, String> _catalogUuidByLegacyId = {};
+
   Future<void> _loadExtraMetadata() async {
     final db = ref.read(databaseProvider);
     final catalogRows = await db.select(db.catalogMaterials).get();
+    final classRows = await db.select(db.materialClassifications).get();
     final legacyRows = await db.select(db.materialsTable).get();
+    final classNameById = {for (final c in classRows) c.id: c.name};
     final parsed = <int, _MaterialExtraMeta>{};
+    _catalogUuidByLegacyId.clear();
 
     for (final legacy in legacyRows) {
-      final match = catalogRows.where(
-        (c) => c.id.toLowerCase() == legacy.materialType.toLowerCase(),
-      );
-      if (match.isNotEmpty) {
-        final c = match.first;
+      CatalogMaterial? matched;
+      for (final c in catalogRows) {
+        if (c.name.trim().toLowerCase() == legacy.name.trim().toLowerCase()) {
+          matched = c;
+          break;
+        }
+      }
+      matched ??= catalogRows.where((c) {
+        final code = (c.code ?? '').toUpperCase();
+        final type = legacy.materialType.toLowerCase();
+        if (type == 'cobre' && code == 'CU-01') return true;
+        if (type == 'bronce' && code == 'BZ-01') return true;
+        if (type == 'aluminio' && code == 'AL-01') return true;
+        if (type == 'acero' && code == 'FE-01') return true;
+        return false;
+      }).firstOrNull;
+
+      if (matched != null) {
+        _catalogUuidByLegacyId[legacy.id] = matched.id;
+        final clsName = classNameById[matched.classificationId] ?? 'No Ferrosos';
+        final uiClassLabel = clsName.toLowerCase().contains('aleacion')
+            ? 'Aleaciones'
+            : clsName.toLowerCase().contains('ferroso') &&
+                    !clsName.toLowerCase().contains('no ferroso')
+                ? 'Ferroso'
+                : 'No Ferroso';
         parsed[legacy.id] = _MaterialExtraMeta(
-          code: c.code ?? 'MAT-${legacy.id}',
-          description: c.description ?? '',
-          defaultShrinkagePct: c.defaultShrinkagePct,
-          classificationLabel:
-              c.classificationId == 'cls-ferrous' ? 'Ferroso' : 'No Ferroso',
-          updatedAt: DateTime.tryParse(c.updatedAt) ?? legacy.createdAt,
+          code: matched.code ?? 'MAT-${legacy.id}',
+          description: matched.description ?? '',
+          defaultShrinkagePct: matched.defaultShrinkagePct,
+          classificationLabel: uiClassLabel,
+          updatedAt: DateTime.tryParse(matched.updatedAt) ?? legacy.createdAt,
         );
       }
     }
@@ -103,35 +129,67 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
     setState(() => _extraMetaMap = parsed);
   }
 
-  Future<void> _saveExtraMetadata(int materialId, _MaterialExtraMeta meta) async {
+  Future<void> _saveExtraMetadata(
+    int materialId,
+    _MaterialExtraMeta meta, {
+    required bool isNewRecord,
+    required double pricePerKg,
+    required bool isActive,
+  }) async {
     final updated = Map<int, _MaterialExtraMeta>.from(_extraMetaMap);
     updated[materialId] = meta;
     setState(() => _extraMetaMap = updated);
 
     final db = ref.read(databaseProvider);
+    final catalogsRepo = ref.read(catalogsRepositoryProvider);
     final legacy = await (db.select(db.materialsTable)
           ..where((t) => t.id.equals(materialId)))
         .getSingleOrNull();
-    final nowIso = DateTime.now().toIso8601String();
-    final matKey = legacy?.materialType.toLowerCase() ?? 'mat-$materialId';
-    await db.into(db.catalogMaterials).insertOnConflictUpdate(
-          CatalogMaterialsCompanion.insert(
-            id: matKey,
-            classificationId:
-                meta.classificationLabel.toLowerCase().contains('ferroso') &&
-                        !meta.classificationLabel
-                            .toLowerCase()
-                            .contains('no ferroso')
-                    ? 'cls-ferrous'
-                    : 'cls-non-ferrous',
-            code: Value(meta.code),
-            name: legacy?.name ?? meta.code,
-            description: Value(meta.description),
-            defaultShrinkagePct: Value(meta.defaultShrinkagePct),
-            createdAt: nowIso,
-            updatedAt: nowIso,
-          ),
-        );
+    final classifications = await catalogsRepo.getMaterialClassifications();
+
+    String resolveClassificationId(String label) {
+      final lower = label.toLowerCase();
+      for (final c in classifications) {
+        final cname = c.name.toLowerCase();
+        if (lower.contains('aleacion') && cname.contains('aleacion')) {
+          return c.id;
+        }
+        if (lower.contains('ferroso') &&
+            !lower.contains('no ferroso') &&
+            cname.contains('ferroso') &&
+            !cname.contains('no ferroso')) {
+          return c.id;
+        }
+        if (lower.contains('no ferroso') && cname.contains('no ferroso')) {
+          return c.id;
+        }
+      }
+      return classifications.first.id;
+    }
+
+    final matType = (legacy?.materialType ?? '').toLowerCase();
+    final iconName = switch (matType) {
+      'cobre' => 'bolt',
+      'bronce' => 'hexagon',
+      'aluminio' => 'view_in_ar',
+      'acero' => 'precision_manufacturing',
+      _ => 'category',
+    };
+
+    final existingUuid = isNewRecord ? null : _catalogUuidByLegacyId[materialId];
+    final savedUuid = await catalogsRepo.upsertCatalogMaterial(
+      id: existingUuid,
+      classificationId: resolveClassificationId(meta.classificationLabel),
+      code: meta.code,
+      name: legacy?.name ?? meta.code,
+      description: meta.description,
+      qualityLabel: matType == 'cobre' ? 'Primera' : 'Estándar',
+      iconName: iconName,
+      defaultShrinkagePct: meta.defaultShrinkagePct,
+      isActive: isActive,
+      initialPricePerKgCents: (pricePerKg * 100).round(),
+    );
+    _catalogUuidByLegacyId[materialId] = savedUuid;
   }
 
   _MaterialExtraMeta _resolveMeta(MaterialsTableData mat) {
@@ -877,6 +935,9 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
             classificationLabel: result.classificationLabel,
             updatedAt: DateTime.now(),
           ),
+          isNewRecord: result.isNewRecord,
+          pricePerKg: result.pricePerKg,
+          isActive: result.isActive,
         );
 
         _showToast(
@@ -933,6 +994,12 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
               final db = ref.read(databaseProvider);
               await (db.update(db.materialsTable)..where((t) => t.id.equals(mat.id)))
                   .write(const MaterialsTableCompanion(isActive: Value(false)));
+              final catalogUuid = _catalogUuidByLegacyId[mat.id];
+              if (catalogUuid != null) {
+                await ref
+                    .read(catalogsRepositoryProvider)
+                    .setCatalogMaterialActive(catalogUuid, false);
+              }
               if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
               _showToast('${mat.name} desactivado del catálogo.');
             },

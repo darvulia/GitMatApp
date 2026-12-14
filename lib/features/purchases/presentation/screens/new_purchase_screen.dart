@@ -9,6 +9,7 @@ import '../../../../core/constants/material_types.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
+import '../../../../core/utils/uuid_generator.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
 import '../../../catalogs/data/repositories/catalogs_repository.dart';
 import '../../../price_lists/data/repositories/price_lists_repository.dart';
@@ -21,18 +22,35 @@ import '../widgets/select_materials_catalog_modal.dart';
 class _CartItemState {
   final CatalogMaterial material;
   final String classificationName;
-  int pricePerKgCents;
   final TextEditingController grossController;
+  final TextEditingController priceController;
   final TextEditingController shrinkageController;
+  bool priceManuallyEdited = false;
 
   _CartItemState({
     required this.material,
     required this.classificationName,
-    required this.pricePerKgCents,
+    required int pricePerKgCents,
     String initialGross = '',
     String initialShrinkage = '0',
   })  : grossController = TextEditingController(text: initialGross),
+        priceController = TextEditingController(
+          text: (pricePerKgCents / 100.0).toStringAsFixed(2),
+        ),
         shrinkageController = TextEditingController(text: initialShrinkage);
+
+  int get pricePerKgCents {
+    final parsed =
+        double.tryParse(priceController.text.trim().replaceAll(',', '.')) ??
+            0.0;
+    return parsed > 0 ? (parsed * 100).round() : 0;
+  }
+
+  void applyListPriceCents(int cents, {bool force = false}) {
+    if (!force && priceManuallyEdited) return;
+    priceController.text = (cents / 100.0).toStringAsFixed(2);
+    if (force) priceManuallyEdited = false;
+  }
 
   int get grossWeightGrams {
     final parsed =
@@ -56,6 +74,7 @@ class _CartItemState {
 
   void dispose() {
     grossController.dispose();
+    priceController.dispose();
     shrinkageController.dispose();
   }
 }
@@ -125,11 +144,22 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
       defaultList ??= lists.isNotEmpty ? lists.first : null;
 
       if (!mounted) return;
+      final stillValidSelection = _selectedPriceListId != null &&
+          lists.any((l) => l.list.id == _selectedPriceListId);
+
       setState(() {
         _catalogMaterials = materials;
         _classifications = classifications;
         _priceLists = lists;
-        _selectedPriceListId = defaultList?.list.id;
+        _selectedPriceListId =
+            stillValidSelection ? _selectedPriceListId : defaultList?.list.id;
+        final prices = _activePricesMap;
+        for (final item in _cartItems) {
+          final updatedPrice = prices[item.material.id];
+          if (updatedPrice != null && updatedPrice > 0) {
+            item.applyListPriceCents(updatedPrice);
+          }
+        }
         _isBootstrapping = false;
       });
       _syncTotalPaidIfAutomatic();
@@ -195,7 +225,7 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
       for (final item in _cartItems) {
         final updatedPrice = prices[item.material.id];
         if (updatedPrice != null && updatedPrice > 0) {
-          item.pricePerKgCents = updatedPrice;
+          item.applyListPriceCents(updatedPrice, force: true);
         }
       }
       _syncTotalPaidIfAutomatic();
@@ -203,6 +233,10 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
   }
 
   Future<void> _openCatalogModal() async {
+    // Recargar catálogo y listas para reflejar cualquier alta o tarifa reciente
+    await _loadInitialData();
+    if (!mounted) return;
+
     final selected = await showModalBottomSheet<List<CatalogMaterial>>(
       context: context,
       isScrollControlled: true,
@@ -360,7 +394,7 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
 
     try {
       final now = DateTime.now();
-      final ticketId = 'pur-${now.microsecondsSinceEpoch}';
+      final ticketId = UuidGenerator.v4();
       final folio = _generateFolio(now);
       final sellerName = _supplierController.text.trim().isEmpty
           ? null
@@ -369,11 +403,9 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
           ? null
           : _notesController.text.trim();
 
-      final drafts = _cartItems.asMap().entries.map((entry) {
-        final idx = entry.key;
-        final item = entry.value;
+      final drafts = _cartItems.map((item) {
         return PurchaseTicketItemDraft(
-          id: '$ticketId-item-$idx',
+          id: UuidGenerator.v4(),
           materialId: item.material.id,
           materialCode: item.material.code,
           materialName: item.material.name,
@@ -1084,13 +1116,15 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Inputs: Peso Bruto (kg) y Merma (kg)
+          // Inputs: fila 1 (Peso Bruto + Precio / kg), fila 2 (Merma)
           Row(
             children: [
               Expanded(
                 child: _buildItemMetricField(
                   label: 'Peso Bruto (kg)',
                   controller: item.grossController,
+                  maxDecimals: 3,
+                  hintText: '0',
                   onChanged: (_) => setState(() {
                     _validationError = null;
                     _syncTotalPaidIfAutomatic();
@@ -1100,15 +1134,29 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: _buildItemMetricField(
-                  label: 'Merma (kg)',
-                  controller: item.shrinkageController,
+                  label: 'Precio / kg (\$)',
+                  controller: item.priceController,
+                  maxDecimals: 2,
+                  hintText: '0.00',
                   onChanged: (_) => setState(() {
+                    item.priceManuallyEdited = true;
                     _validationError = null;
                     _syncTotalPaidIfAutomatic();
                   }),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          _buildItemMetricField(
+            label: 'Merma (kg)',
+            controller: item.shrinkageController,
+            maxDecimals: 3,
+            hintText: '0',
+            onChanged: (_) => setState(() {
+              _validationError = null;
+              _syncTotalPaidIfAutomatic();
+            }),
           ),
           const SizedBox(height: 10),
 
@@ -1170,8 +1218,11 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
     required String label,
     required TextEditingController controller,
     required ValueChanged<String> onChanged,
+    int maxDecimals = 3,
+    String hintText = '0',
   }) {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: const Color(0xFFFBF9F5),
@@ -1196,22 +1247,24 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
             onChanged: onChanged,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,3}')),
+              FilteringTextInputFormatter.allow(
+                RegExp('^\\d*\\.?\\d{0,$maxDecimals}'),
+              ),
             ],
             style: const TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w800,
               color: Color(0xFF141E38),
             ),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               isDense: true,
               filled: false,
-              hintText: '0',
-              hintStyle: TextStyle(color: Color(0xFF9CA3AF)),
+              hintText: hintText,
+              hintStyle: const TextStyle(color: Color(0xFF9CA3AF)),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
-              contentPadding: EdgeInsets.only(top: 2, bottom: 2),
+              contentPadding: const EdgeInsets.only(top: 2, bottom: 2),
             ),
           ),
         ],

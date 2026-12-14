@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/database/mvp_repository.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
+import '../../../../core/utils/uuid_generator.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
-import '../../../../core/database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
 import '../../../purchases/presentation/screens/new_purchase_screen.dart';
 import '../widgets/price_list_card.dart';
@@ -106,6 +107,8 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
   String _searchQuery = '';
   String _selectedFilter = 'all'; // all, active, archived
   List<_PriceListRecord> _lists = const [];
+  final Map<String, String> _uuidByLegacyKey = {};
+  final Map<String, String> _legacyKeyByUuid = {};
 
   String? _toastMessage;
   bool _toastIsError = false;
@@ -126,8 +129,34 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
 
   Future<void> _loadPriceLists() async {
     final repo = ref.read(mvpRepositoryProvider);
+    final catalogMats = await repo.getCatalogMaterials();
+    _uuidByLegacyKey.clear();
+    _legacyKeyByUuid.clear();
+    for (final m in catalogMats) {
+      final code = (m.code ?? '').toUpperCase();
+      final name = m.name.toLowerCase();
+      if (code == 'CU-01' || (name.contains('cobre') && !_uuidByLegacyKey.containsKey('cobre'))) {
+        _uuidByLegacyKey['cobre'] = m.id;
+        _legacyKeyByUuid[m.id] = 'cobre';
+      } else if (code == 'BZ-01' || (name.contains('bronce') && !_uuidByLegacyKey.containsKey('bronce'))) {
+        _uuidByLegacyKey['bronce'] = m.id;
+        _legacyKeyByUuid[m.id] = 'bronce';
+      } else if (code == 'AL-01' || (name.contains('aluminio') && !_uuidByLegacyKey.containsKey('aluminio'))) {
+        _uuidByLegacyKey['aluminio'] = m.id;
+        _legacyKeyByUuid[m.id] = 'aluminio';
+      } else if (code == 'FE-01' || (name.contains('acero') && !_uuidByLegacyKey.containsKey('acero'))) {
+        _uuidByLegacyKey['acero'] = m.id;
+        _legacyKeyByUuid[m.id] = 'acero';
+      }
+    }
+
     final aggregates = await repo.getPriceLists();
     var parsed = aggregates.map((agg) {
+      final uiPrices = <String, int>{};
+      for (final entry in agg.pricesPerKgCents.entries) {
+        final mappedKey = _legacyKeyByUuid[entry.key] ?? entry.key;
+        uiPrices[mappedKey] = entry.value;
+      }
       return _PriceListRecord(
         id: agg.list.id,
         folio: agg.list.folio,
@@ -136,7 +165,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
         clonedFromFolio: agg.clonedFromFolio,
         isDefault: agg.list.isDefault,
         isActive: agg.list.isActive,
-        pricesPerKgCents: agg.pricesPerKgCents,
+        pricesPerKgCents: uiPrices,
         createdAt: DateTime.tryParse(agg.list.createdAt) ?? DateTime.now(),
         updatedAt: DateTime.tryParse(agg.list.updatedAt) ?? DateTime.now(),
       );
@@ -169,6 +198,13 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
     final repo = ref.read(mvpRepositoryProvider);
     final idByFolio = {for (final l in updated) l.folio: l.id};
     for (final l in updated) {
+      final dbPrices = <String, int>{};
+      for (final entry in l.pricesPerKgCents.entries) {
+        final resolvedId = _uuidByLegacyKey[entry.key] ?? entry.key;
+        if (UuidGenerator.isValid(resolvedId)) {
+          dbPrices[resolvedId] = entry.value;
+        }
+      }
       await repo.savePriceList(
         id: l.id,
         folio: l.folio,
@@ -178,7 +214,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
             l.clonedFromFolio != null ? idByFolio[l.clonedFromFolio!] : null,
         isDefault: l.isDefault,
         isActive: l.isActive,
-        pricesPerKgCents: l.pricesPerKgCents,
+        pricesPerKgCents: dbPrices,
       );
     }
   }

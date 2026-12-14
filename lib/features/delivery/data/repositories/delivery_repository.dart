@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_provider.dart';
+import '../../../../core/utils/uuid_generator.dart';
 import '../../domain/entities/delivery_cutoff.dart';
 
 final deliveryRepositoryProvider = Provider<DeliveryRepository>((ref) {
@@ -124,7 +125,7 @@ class DeliveryRepository {
             existing?.status != 'CONFIRMED') {
           await db.into(db.inventoryMovements).insert(
                 InventoryMovementsCompanion.insert(
-                  id: 'inv-del-${pkg.id}-${DateTime.now().microsecondsSinceEpoch}',
+                  id: UuidGenerator.v4(),
                   materialId: pkg.materialId,
                   movementType: 'DELIVERY_OUT',
                   quantityGrams: pkg.netWeightGrams > 0 ? pkg.netWeightGrams : 1,
@@ -144,7 +145,7 @@ class DeliveryRepository {
         for (final pkg in record.packages) {
           await db.into(db.inventoryMovements).insert(
                 InventoryMovementsCompanion.insert(
-                  id: 'inv-can-${pkg.id}-${DateTime.now().microsecondsSinceEpoch}',
+                  id: UuidGenerator.v4(),
                   materialId: pkg.materialId,
                   movementType: 'CANCELLATION_IN',
                   quantityGrams: pkg.netWeightGrams > 0 ? pkg.netWeightGrams : 1,

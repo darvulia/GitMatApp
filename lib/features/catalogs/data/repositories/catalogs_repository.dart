@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_provider.dart';
+import '../../../../core/utils/uuid_generator.dart';
 
 final catalogsRepositoryProvider = Provider<CatalogsRepository>((ref) {
   return CatalogsRepository(ref.watch(databaseProvider));
@@ -159,5 +160,113 @@ class CatalogsRepository {
           (m.code?.toLowerCase().contains(normalizedQuery) ?? false);
       return matchesClass && matchesQuery;
     }).toList();
+  }
+
+  /// Crea o actualiza un material en `materials` con UUID v4 y sincroniza su
+  /// tarifa inicial en `price_list_items` para todas las listas activas.
+  Future<String> upsertCatalogMaterial({
+    String? id,
+    required String classificationId,
+    required String code,
+    required String name,
+    String? description,
+    String? qualityLabel,
+    String? iconName,
+    double defaultShrinkagePct = 0.0,
+    bool isActive = true,
+    int? initialPricePerKgCents,
+  }) async {
+    final nowIso = DateTime.now().toIso8601String();
+    final targetId = (id != null && UuidGenerator.isValid(id))
+        ? id
+        : UuidGenerator.v4();
+
+    await db.transaction(() async {
+      final existing = await (db.select(db.catalogMaterials)
+            ..where((t) => t.id.equals(targetId)))
+          .getSingleOrNull();
+
+      if (existing == null) {
+        await db.into(db.catalogMaterials).insert(
+              CatalogMaterialsCompanion.insert(
+                id: targetId,
+                classificationId: classificationId,
+                code: Value(code),
+                name: name,
+                description: Value(description),
+                qualityLabel: Value(qualityLabel),
+                iconName: Value(iconName),
+                defaultShrinkagePct: Value(defaultShrinkagePct),
+                isActive: Value(isActive),
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              ),
+            );
+      } else {
+        await (db.update(db.catalogMaterials)
+              ..where((t) => t.id.equals(targetId)))
+            .write(
+          CatalogMaterialsCompanion(
+            classificationId: Value(classificationId),
+            code: Value(code),
+            name: Value(name),
+            description: Value(description),
+            qualityLabel: Value(qualityLabel),
+            iconName: Value(iconName),
+            defaultShrinkagePct: Value(defaultShrinkagePct),
+            isActive: Value(isActive),
+            updatedAt: Value(nowIso),
+          ),
+        );
+      }
+
+      if (initialPricePerKgCents != null && initialPricePerKgCents > 0) {
+        final activeLists = await (db.select(db.priceLists)
+              ..where((t) => t.isActive.equals(true)))
+            .get();
+        for (final pl in activeLists) {
+          final existingItem = await (db.select(db.priceListItems)
+                ..where(
+                  (t) =>
+                      t.priceListId.equals(pl.id) &
+                      t.materialId.equals(targetId),
+                ))
+              .getSingleOrNull();
+          if (existingItem == null) {
+            await db.into(db.priceListItems).insert(
+                  PriceListItemsCompanion.insert(
+                    id: UuidGenerator.v4(),
+                    priceListId: pl.id,
+                    materialId: targetId,
+                    pricePerKgCents: initialPricePerKgCents,
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                  ),
+                );
+          } else if (pl.isDefault) {
+            await (db.update(db.priceListItems)
+                  ..where((t) => t.id.equals(existingItem.id)))
+                .write(
+              PriceListItemsCompanion(
+                pricePerKgCents: Value(initialPricePerKgCents),
+                updatedAt: Value(nowIso),
+              ),
+            );
+          }
+        }
+      }
+    });
+
+    return targetId;
+  }
+
+  Future<void> setCatalogMaterialActive(String id, bool isActive) async {
+    await (db.update(db.catalogMaterials)..where((t) => t.id.equals(id)))
+        .write(
+      CatalogMaterialsCompanion(
+        isActive: Value(isActive),
+        updatedAt: Value(DateTime.now().toIso8601String()),
+      ),
+    );
   }
 }

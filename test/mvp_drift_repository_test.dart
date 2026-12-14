@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matapp/core/database/app_database.dart';
 import 'package:matapp/core/database/mvp_repository.dart';
+import 'package:matapp/core/utils/uuid_generator.dart';
 import 'package:matapp/features/cash/domain/entities/cash_register_models.dart';
 import 'package:matapp/features/delivery/domain/entities/delivery_cutoff.dart';
 
@@ -19,13 +20,15 @@ void main() {
     await db.close();
   });
 
-  group('MvpDriftRepository Transactional Tests (SQLite in-memory)', () {
-    test('Inicializa catálogos, listas de precios, caja única y entregas semilla', () async {
+  group('MvpDriftRepository Transactional Tests (SQLite in-memory, UUID v4)', () {
+    test('Inicializa catálogos, listas de precios, caja única y entregas semilla con UUID v4', () async {
       final sellers = await repo.getSellers();
       final buyers = await repo.getBuyers();
       final priceLists = await repo.getPriceLists();
       final openingCents = await repo.getOpeningBalanceCents();
       final cutoffs = await repo.getDeliveryCutoffs();
+      final classifications = await repo.getMaterialClassifications();
+      final materials = await repo.getCatalogMaterials();
 
       expect(sellers.length, 3);
       expect(buyers.length, 2);
@@ -33,20 +36,37 @@ void main() {
       expect(priceLists.where((p) => p.list.isDefault).length, 1);
       expect(openingCents, 2000000);
       expect(cutoffs.length, 1);
+      expect(classifications.length, 3);
+      expect(materials.length, 4);
+
+      // Todas las llaves primarias MVP deben ser UUID v4 válidos
+      expect(sellers.every((s) => UuidGenerator.isValid(s.id)), isTrue);
+      expect(buyers.every((b) => UuidGenerator.isValid(b.id)), isTrue);
+      expect(priceLists.every((p) => UuidGenerator.isValid(p.list.id)), isTrue);
+      expect(cutoffs.every((c) => UuidGenerator.isValid(c.id)), isTrue);
+      expect(classifications.every((c) => UuidGenerator.isValid(c.id)), isTrue);
+      expect(materials.every((m) => UuidGenerator.isValid(m.id)), isTrue);
     });
 
     test('Garantiza transaccionalmente una sola lista predeterminada al cambiar default', () async {
-      await repo.setDefaultPriceList('pl-2');
+      final initialLists = await repo.getPriceLists();
+      final secondList = initialLists.firstWhere((l) => !l.list.isDefault);
+
+      await repo.setDefaultPriceList(secondList.list.id);
       final lists = await repo.getPriceLists();
       final defaults = lists.where((l) => l.list.isDefault).toList();
       expect(defaults.length, 1);
-      expect(defaults.first.list.id, 'pl-2');
+      expect(defaults.first.list.id, secondList.list.id);
     });
 
-    test('Confirmar y cancelar corte de entrega genera movimientos DELIVERY_OUT y CANCELLATION_IN', () async {
+    test('Confirmar y cancelar corte de entrega genera movimientos DELIVERY_OUT y CANCELLATION_IN con UUID v4', () async {
+      final cobre = (await repo.getCatalogMaterials(query: 'CU-01')).first;
       final now = DateTime(2026, 12, 11, 12, 0);
+      final cutoffId = UuidGenerator.v4();
+      final pkgId = UuidGenerator.v4();
+
       final record = DeliveryCutoffRecord(
-        id: 'ent-test-1',
+        id: cutoffId,
         folio: 'ENT-20261211-0099',
         destinationName: 'Fundidora Test',
         deliveryDate: now,
@@ -55,9 +75,9 @@ void main() {
         confirmedAt: now,
         packages: [
           DeliveryPackageRecord(
-            id: 'pkg-test-1',
-            materialId: 'cobre',
-            materialName: 'Cobre de 1ra',
+            id: pkgId,
+            materialId: cobre.id,
+            materialName: cobre.name,
             materialSymbol: 'Cu',
             packageType: DeliveryPackageType.bale,
             packageCount: 2,
@@ -70,9 +90,10 @@ void main() {
 
       await repo.saveDeliveryCutoff(record);
       final outMoves = await (db.select(db.inventoryMovements)
-            ..where((t) => t.referenceId.equals('ent-test-1')))
+            ..where((t) => t.referenceId.equals(cutoffId)))
           .get();
       expect(outMoves.length, 1);
+      expect(UuidGenerator.isValid(outMoves.first.id), isTrue);
       expect(outMoves.first.movementType, 'DELIVERY_OUT');
       expect(outMoves.first.quantityGrams, 500000);
 
@@ -80,17 +101,18 @@ void main() {
         record.copyWith(status: DeliveryCutoffStatus.cancelled),
       );
       final allMoves = await (db.select(db.inventoryMovements)
-            ..where((t) => t.referenceId.equals('ent-test-1')))
+            ..where((t) => t.referenceId.equals(cutoffId)))
           .get();
       expect(allMoves.length, 2);
+      expect(UuidGenerator.isValid(allMoves.last.id), isTrue);
       expect(allMoves.last.movementType, 'CANCELLATION_IN');
     });
 
-    test('Caja única valida amount_cents > 0 y guarda cortes CAJ-', () async {
+    test('Caja única valida amount_cents > 0 y guarda cortes CAJ- con UUID v4', () async {
       expect(
         () => repo.insertCashMovement(
           CashMovementRecord(
-            id: 'mov-invalid',
+            id: UuidGenerator.v4(),
             folio: 'MOV-099',
             direction: CashMovementDirection.outflow,
             amountCents: 0,
@@ -104,7 +126,7 @@ void main() {
       );
 
       final cut = CashCutRecord(
-        id: 'cut-1',
+        id: UuidGenerator.v4(),
         folio: 'CAJ-20261211-0001',
         cutDate: DateTime(2026, 12, 11),
         openingBalanceCents: 2000000,
@@ -118,44 +140,80 @@ void main() {
       await repo.insertCashCut(cut);
       final cuts = await repo.getCashCuts();
       expect(cuts.length, 1);
+      expect(UuidGenerator.isValid(cuts.first.id), isTrue);
       expect(cuts.first.folio, 'CAJ-20261211-0001');
     });
 
-    test('Catálogo soporta búsqueda por nombre/código y filtro por clasificación', () async {
+    test('Alta de nuevo material crea UUID v4 único sin sobrescribir materiales existentes y sincroniza tarifas', () async {
       final classifications = await repo.getMaterialClassifications();
-      expect(classifications.map((c) => c.name), containsAll(['No Ferrosos', 'Ferrosos', 'Aleaciones']));
+      final nonFerrous = classifications.firstWhere(
+        (c) => c.name == 'No Ferrosos',
+      );
+      final alloys = classifications.firstWhere(
+        (c) => c.name == 'Aleaciones',
+      );
 
       final byCode = await repo.getCatalogMaterials(query: 'CU-01');
       expect(byCode.length, 1);
-      expect(byCode.first.id, 'cobre');
       expect(byCode.first.qualityLabel, 'Primera');
       expect(byCode.first.iconName, 'bolt');
 
-      final alloys = await repo.getCatalogMaterials(classificationId: 'cls-alloys');
-      expect(alloys.length, 1);
-      expect(alloys.first.id, 'bronce');
+      final alloysMats = await repo.getCatalogMaterials(
+        classificationId: alloys.id,
+      );
+      expect(alloysMats.length, 1);
+      expect(alloysMats.first.code, 'BZ-01');
+
+      // Crear "Radiador L.C." NO debe sobrescribir "Cobre de 1ra"
+      final newMatId = await repo.catalogs.upsertCatalogMaterial(
+        classificationId: nonFerrous.id,
+        code: 'RAD-01',
+        name: 'Radiador L.C.',
+        description: 'Radiador limpio de cobre y aluminio',
+        qualityLabel: 'Primera',
+        iconName: 'bolt',
+        initialPricePerKgCents: 11500,
+      );
+      expect(UuidGenerator.isValid(newMatId), isTrue);
+
+      final allMats = await repo.getCatalogMaterials();
+      expect(allMats.length, 5);
+      expect(allMats.any((m) => m.code == 'CU-01'), isTrue);
+      expect(allMats.any((m) => m.code == 'RAD-01'), isTrue);
+
+      final lists = await repo.getPriceLists();
+      for (final pl in lists) {
+        expect(pl.pricesPerKgCents[newMatId], 11500);
+      }
     });
 
     test('Compra multi-ítem sin vendedor, con Total Pagado editable, filtra historial y revierte al cancelar', () async {
+      final cobre = (await repo.getCatalogMaterials(query: 'CU-01')).first;
+      final bronce = (await repo.getCatalogMaterials(query: 'BZ-01')).first;
+      final defaultList =
+          (await repo.getPriceLists()).firstWhere((l) => l.list.isDefault);
+
+      final ticketId = UuidGenerator.v4();
       final purchaseDate = DateTime(2026, 12, 9, 10, 30);
+
       await repo.createPurchaseTicketTransaction(
-        id: 'pur-test-1',
+        id: ticketId,
         folio: 'CMP-20261209-0001',
         sellerId: null,
         sellerName: 'Carlos Méndez',
-        priceListId: 'pl-1',
+        priceListId: defaultList.list.id,
         purchaseDate: purchaseDate,
-        totalPaidCentsOverride: 285000, // Difiere del total a pagar ($2,885.00 -> $2,850.00)
+        totalPaidCentsOverride: 285000,
         notes: 'Cobre con ligera humedad',
-        items: const [
+        items: [
           PurchaseTicketItemDraft(
-            id: 'item-1',
-            materialId: 'cobre',
-            materialCode: 'CU-01',
-            materialName: 'Cobre de 1ra',
-            classificationId: 'cls-non-ferrous',
+            id: UuidGenerator.v4(),
+            materialId: cobre.id,
+            materialCode: cobre.code,
+            materialName: cobre.name,
+            classificationId: cobre.classificationId,
             classificationName: 'No Ferrosos',
-            qualityLabel: 'Primera',
+            qualityLabel: cobre.qualityLabel,
             grossWeightGrams: 15000,
             shrinkageType: 'FIXED',
             shrinkageWeightGrams: 500,
@@ -164,13 +222,13 @@ void main() {
             lineTotalCents: 203000,
           ),
           PurchaseTicketItemDraft(
-            id: 'item-2',
-            materialId: 'bronce',
-            materialCode: 'BZ-01',
-            materialName: 'Bronce Pesado',
-            classificationId: 'cls-alloys',
+            id: UuidGenerator.v4(),
+            materialId: bronce.id,
+            materialCode: bronce.code,
+            materialName: bronce.name,
+            classificationId: bronce.classificationId,
             classificationName: 'Aleaciones',
-            qualityLabel: 'Calidad A',
+            qualityLabel: bronce.qualityLabel,
             grossWeightGrams: 10000,
             shrinkageType: 'FIXED',
             shrinkageWeightGrams: 1000,
@@ -181,49 +239,49 @@ void main() {
         ],
       );
 
-      // Validar historial filtrado por rango y clasificación
       final filtered = await repo.getPurchaseTicketsFiltered(
         startDate: DateTime(2026, 12, 1),
         endDate: DateTime(2026, 12, 10),
-        classificationId: 'cls-non-ferrous',
+        classificationId: cobre.classificationId,
       );
       expect(filtered.length, 1);
+      expect(UuidGenerator.isValid(filtered.first.ticket.id), isTrue);
       expect(filtered.first.ticket.sellerId, isNull);
       expect(filtered.first.ticket.sellerName, 'Carlos Méndez');
       expect(filtered.first.ticket.totalPayableCents, 288500);
       expect(filtered.first.ticket.totalPaidCents, 285000);
       expect(filtered.first.ticket.totalNetWeightGrams, 23500);
       expect(filtered.first.items.length, 1);
-      expect(filtered.first.items.first.materialId, 'cobre');
+      expect(filtered.first.items.first.materialId, cobre.id);
 
-      // Validar egreso de caja por totalPaidCents e inventario PURCHASE_IN
       final cashOut = await (db.select(db.cashMovements)
-            ..where((t) => t.referenceId.equals('pur-test-1')))
+            ..where((t) => t.referenceId.equals(ticketId)))
           .get();
       expect(cashOut.length, 1);
+      expect(UuidGenerator.isValid(cashOut.first.id), isTrue);
       expect(cashOut.first.direction, 'OUTFLOW');
       expect(cashOut.first.amountCents, 285000);
 
       final invIn = await (db.select(db.inventoryMovements)
-            ..where((t) => t.referenceId.equals('pur-test-1')))
+            ..where((t) => t.referenceId.equals(ticketId)))
           .get();
       expect(invIn.length, 2);
+      expect(invIn.every((m) => UuidGenerator.isValid(m.id)), isTrue);
       expect(invIn.every((m) => m.movementType == 'PURCHASE_IN'), isTrue);
 
-      // Cancelación lógica revierte caja e inventario
-      await repo.cancelPurchaseTicket('pur-test-1');
+      await repo.cancelPurchaseTicket(ticketId);
       final activeAfterCancel = await repo.getPurchaseTicketsFiltered();
       expect(activeAfterCancel, isEmpty);
 
       final cashAfterCancel = await (db.select(db.cashMovements)
-            ..where((t) => t.referenceId.equals('pur-test-1')))
+            ..where((t) => t.referenceId.equals(ticketId)))
           .get();
       expect(cashAfterCancel.length, 2);
       expect(cashAfterCancel.last.direction, 'INFLOW');
       expect(cashAfterCancel.last.amountCents, 285000);
 
       final invAfterCancel = await (db.select(db.inventoryMovements)
-            ..where((t) => t.referenceId.equals('pur-test-1')))
+            ..where((t) => t.referenceId.equals(ticketId)))
           .get();
       expect(invAfterCancel.length, 4);
       expect(
@@ -232,10 +290,11 @@ void main() {
       );
     });
 
-    test('Registra historial de exportaciones PDF/Excel en report_exports', () async {
+    test('Registra historial de exportaciones PDF/Excel en report_exports con UUID v4', () async {
+      final exportId = UuidGenerator.v4();
       await repo.insertReportExport(
         ReportExportsCompanion.insert(
-          id: 'exp-1',
+          id: exportId,
           format: 'PDF',
           periodType: 'RANGE',
           startDate: const Value('2026-12-01'),
@@ -251,6 +310,7 @@ void main() {
       );
       final exports = await repo.getReportExports();
       expect(exports.length, 1);
+      expect(UuidGenerator.isValid(exports.first.id), isTrue);
       expect(exports.first.format, 'PDF');
       expect(exports.first.sharedVia, 'WHATSAPP');
       expect(exports.first.totalSpentCents, 93500);

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_provider.dart';
+import '../../../../core/utils/uuid_generator.dart';
 
 final priceListsRepositoryProvider = Provider<PriceListsRepository>((ref) {
   return PriceListsRepository(ref.watch(databaseProvider));
@@ -72,13 +73,14 @@ class PriceListsRepository {
             );
       }
 
+      final listId = UuidGenerator.isValid(id) ? id : UuidGenerator.v4();
       final existing =
-          await (db.select(db.priceLists)..where((t) => t.id.equals(id)))
+          await (db.select(db.priceLists)..where((t) => t.id.equals(listId)))
               .getSingleOrNull();
       if (existing == null) {
         await db.into(db.priceLists).insert(
               PriceListsCompanion.insert(
-                id: id,
+                id: listId,
                 folio: folio,
                 name: name,
                 description: Value(description),
@@ -90,7 +92,8 @@ class PriceListsRepository {
               ),
             );
       } else {
-        await (db.update(db.priceLists)..where((t) => t.id.equals(id))).write(
+        await (db.update(db.priceLists)..where((t) => t.id.equals(listId)))
+            .write(
           PriceListsCompanion(
             name: Value(name),
             description: Value(description),
@@ -102,14 +105,14 @@ class PriceListsRepository {
       }
 
       await (db.delete(db.priceListItems)
-            ..where((t) => t.priceListId.equals(id)))
+            ..where((t) => t.priceListId.equals(listId)))
           .go();
 
       for (final entry in pricesPerKgCents.entries) {
         await db.into(db.priceListItems).insert(
               PriceListItemsCompanion.insert(
-                id: '$id-${entry.key}',
-                priceListId: id,
+                id: UuidGenerator.v4(),
+                priceListId: listId,
                 materialId: entry.key,
                 pricePerKgCents: entry.value,
                 createdAt: nowIso,

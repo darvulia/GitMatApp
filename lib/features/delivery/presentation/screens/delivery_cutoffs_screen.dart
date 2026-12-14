@@ -43,6 +43,7 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
 
   List<DeliveryCutoffRecord> _cutoffs = const [];
   List<String> _buyerSuggestions = const [];
+  List<DeliveryMaterialOption> _materialOptions = const [];
   String? _toastMessage;
   Timer? _toastTimer;
 
@@ -94,6 +95,33 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
     final repo = ref.read(mvpRepositoryProvider);
     final loadedCutoffs = await repo.getDeliveryCutoffs();
     final dbBuyers = await repo.getBuyers();
+    final dbMaterials = await repo.getCatalogMaterials();
+    final priceLists = await repo.getPriceLists();
+    final defaultPrices = priceLists
+            .where((p) => p.list.isDefault && p.list.isActive)
+            .firstOrNull
+            ?.pricesPerKgCents ??
+        const <String, int>{};
+
+    final dynamicOptions = dbMaterials.map((m) {
+      final lower = m.name.toLowerCase();
+      final symbol = lower.contains('cobre')
+          ? 'Cu'
+          : lower.contains('aluminio')
+              ? 'Al'
+              : lower.contains('bronce')
+                  ? 'Bz'
+                  : lower.contains('acero')
+                      ? 'SS'
+                      : (m.code ?? 'MT').substring(0, 2);
+      return DeliveryMaterialOption(
+        id: m.id,
+        name: m.name,
+        symbol: symbol,
+        classification: m.qualityLabel ?? 'Limpio',
+        pricePerKgCents: defaultPrices[m.id] ?? 1000,
+      );
+    }).toList();
 
     final buyers = dbBuyers
         .where((b) => b.isActive && b.name.trim().isNotEmpty)
@@ -111,6 +139,8 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
     setState(() {
       _cutoffs = loadedCutoffs;
       _buyerSuggestions = buyers;
+      _materialOptions =
+          dynamicOptions.isNotEmpty ? dynamicOptions : _defaultMaterialOptions;
     });
   }
 
@@ -170,7 +200,7 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => NewDeliveryCutoffModal(
-        materials: _defaultMaterialOptions,
+        materials: _materialOptions.isNotEmpty ? _materialOptions : _defaultMaterialOptions,
         buyerSuggestions: _buyerSuggestions,
         currentStockByMaterialGrams: stockWithoutCurrent,
         folioPreview: cutoff.folio,
@@ -213,7 +243,7 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => NewDeliveryCutoffModal(
-        materials: _defaultMaterialOptions,
+        materials: _materialOptions.isNotEmpty ? _materialOptions : _defaultMaterialOptions,
         buyerSuggestions: _buyerSuggestions,
         currentStockByMaterialGrams: currentStock,
         folioPreview: previewFolio,
