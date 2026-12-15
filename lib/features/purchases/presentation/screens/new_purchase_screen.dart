@@ -455,6 +455,8 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
 
       ref.invalidate(purchasesListStreamProvider);
       ref.invalidate(purchasesSummaryProvider);
+      ref.invalidate(paidPurchaseTicketsStreamProvider);
+      ref.invalidate(recentPurchaseItemsStreamProvider);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

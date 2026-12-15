@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/constants/material_types.dart';
-import '../../../../core/database/database_provider.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
+import '../../../purchases/data/repositories/purchase_tickets_repository.dart';
 import '../../../purchases/domain/entities/purchase_item.dart';
 import '../../../purchases/presentation/providers/purchases_provider.dart';
 import '../../../purchases/presentation/screens/new_purchase_screen.dart';
@@ -12,39 +11,10 @@ import '../../../purchases/presentation/screens/purchases_history_screen.dart';
 import '../widgets/active_batch_card.dart';
 import '../widgets/cash_fund_card.dart';
 import '../widgets/kpi_metrics_grid.dart';
-import '../widgets/materials_breakdown_section.dart';
 import '../widgets/new_purchase_cta_card.dart';
 import '../widgets/operator_header.dart';
 import '../widgets/period_selector_pills.dart';
 import '../widgets/recent_weighings_section.dart';
-
-/// Proveedor reactivo de precios base por kg en centavos desde el catálogo SQLite (`materials`)
-final catalogPricesCentsProvider = StreamProvider.autoDispose<Map<MetalType, int>>((ref) {
-  final db = ref.watch(databaseProvider);
-  return db.select(db.materialsTable).watch().map((rows) {
-    final map = <MetalType, int>{
-      MetalType.cobre: 14500,
-      MetalType.bronce: 10500,
-      MetalType.aluminio: 3500,
-      MetalType.acero: 700,
-    };
-    for (final row in rows) {
-      if (!row.isActive) continue;
-      final normalized = row.materialType.toLowerCase();
-      MetalType? type;
-      for (final candidate in MetalType.values) {
-        if (candidate.name == normalized || candidate.key == normalized) {
-          type = candidate;
-          break;
-        }
-      }
-      if (type != null) {
-        map[type] = (row.defaultPricePerUnit * 100).round();
-      }
-    }
-    return map;
-  });
-});
 
 class DashboardScreen extends ConsumerStatefulWidget {
   final ValueChanged<int>? onNavigateTab;
@@ -85,9 +55,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final purchasesAsync = ref.watch(purchasesListStreamProvider);
-    final pricesAsync = ref.watch(catalogPricesCentsProvider);
+    final paidTicketsAsync = ref.watch(paidPurchaseTicketsStreamProvider);
+    final recentItemsAsync = ref.watch(recentPurchaseItemsStreamProvider);
 
     final allPurchases = purchasesAsync.valueOrNull ?? const <PurchaseItem>[];
+    final paidTickets =
+        paidTicketsAsync.valueOrNull ?? const <PurchaseTicketAggregate>[];
+    final recentItems =
+        recentItemsAsync.valueOrNull ?? const <RecentPurchaseItemRecord>[];
     final filteredPurchases = _filterPurchasesByPeriod(allPurchases, _selectedPeriodIndex);
     final hasAnyDbPurchases = allPurchases.isNotEmpty;
 
@@ -126,13 +101,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         : 82;
 
     final currentMonthName = DateFormatter.monthName(DateTime.now().month);
-    final pricesMap = pricesAsync.valueOrNull ??
-        const <MetalType, int>{
-          MetalType.cobre: 14500,
-          MetalType.bronce: 10500,
-          MetalType.aluminio: 3500,
-          MetalType.acero: 700,
-        };
 
     return Scaffold(
       backgroundColor: AppColors.scaffoldBackground, // #FBF9F5 exacto del HTML
@@ -160,7 +128,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 backgroundColor: AppColors.brandYellow,
                 onRefresh: () async {
                   ref.invalidate(purchasesListStreamProvider);
-                  ref.invalidate(catalogPricesCentsProvider);
+                  ref.invalidate(paidPurchaseTicketsStreamProvider);
+                  ref.invalidate(recentPurchaseItemsStreamProvider);
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -226,17 +195,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 6. Desglose de Compra de Material por Tipo
-                      MaterialsBreakdownSection(
-                        purchases: hasAnyDbPurchases ? filteredPurchases : const [],
-                        defaultPricesCents: pricesMap,
-                        onCatalogTap: () => _showPriceCatalogSheet(context, pricesMap),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // 7. Últimos Pesajes Registrados
+                      // 6. Últimos Pesajes Registrados (Top 20 a nivel detalle `purchase_ticket_items`)
                       RecentWeighingsSection(
-                        purchases: allPurchases,
+                        items: recentItems,
                         onViewHistory: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
@@ -246,7 +207,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                           );
                         },
-                        onTapItem: (item) => _showTicketDetailSheet(context, item),
+                        onTapItem: (record) {
+                          final parentTicket = paidTickets
+                              .where((t) => t.ticket.id == record.ticket.id)
+                              .firstOrNull;
+                          _showTicketDetailSheet(
+                            context,
+                            parentTicket ??
+                                PurchaseTicketAggregate(
+                                  ticket: record.ticket,
+                                  items: [record.item],
+                                ),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -415,129 +388,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  // ── Modal de Lista de Precios Predeterminada ───────────────────────────────
-  void _showPriceCatalogSheet(BuildContext context, Map<MetalType, int> pricesMap) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.surfacePure,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.divider,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Lista de Precios Activa (LST-0001)',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.brandDarkSurface,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.brandYellowLight,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Text(
-                      'Predeterminada',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.brandYellowDeep,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Precios por kilogramo propuestos automáticamente al comprar',
-                style: TextStyle(fontSize: 12, color: AppColors.brandMuted),
-              ),
-              const SizedBox(height: 16),
-              _buildPriceRow(MetalType.cobre, pricesMap[MetalType.cobre] ?? 14500, AppColors.colorCobre),
-              _buildPriceRow(MetalType.bronce, pricesMap[MetalType.bronce] ?? 10500, AppColors.colorBronce),
-              _buildPriceRow(MetalType.aluminio, pricesMap[MetalType.aluminio] ?? 3500, AppColors.colorAluminio),
-              _buildPriceRow(MetalType.acero, pricesMap[MetalType.acero] ?? 700, AppColors.colorAcero),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPriceRow(MetalType mat, int priceCents, Color color) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceWarm,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderWarm),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                mat.displayName,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.brandDarkSurface,
-                ),
-              ),
-            ],
-          ),
-          Text(
-            '${NumberFormatter.formatCurrency(priceCents / 100.0)} / kg',
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: AppColors.brandDarkSurface,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   // ── Detalle Rápido de Ticket Pagado (Inmutable — Sin borrado físico) ───────
-  void _showTicketDetailSheet(BuildContext context, PurchaseItem item) {
-    final folioDate =
-        '${item.purchaseDate.year}${item.purchaseDate.month.toString().padLeft(2, '0')}${item.purchaseDate.day.toString().padLeft(2, '0')}';
-    final folio = 'CMP-$folioDate-${(item.id ?? 1).toString().padLeft(4, '0')}';
+  void _showTicketDetailSheet(
+    BuildContext context,
+    PurchaseTicketAggregate agg,
+  ) {
+    final ticket = agg.ticket;
+    final parsedDate =
+        DateTime.tryParse(ticket.purchaseDate) ?? DateTime.now();
+    final paidCents = ticket.totalPaidCents > 0
+        ? ticket.totalPaidCents
+        : ticket.totalPayableCents;
+    final paymentLabel =
+        ticket.paymentMethod == 'SPEI_TRANSFER' ? 'SPEI' : 'Efectivo';
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: AppColors.surfacePure,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -563,16 +430,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    folio,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.brandDarkSurface,
+                  Expanded(
+                    child: Text(
+                      ticket.folio,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.brandDarkSurface,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
                       color: AppColors.successBg,
                       borderRadius: BorderRadius.circular(999),
@@ -591,28 +464,83 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               const SizedBox(height: 12),
               _buildArqueoRow(
                 'Vendedor',
-                item.supplierName ?? 'Mostrador',
+                (ticket.sellerName != null &&
+                        ticket.sellerName!.trim().isNotEmpty)
+                    ? ticket.sellerName!.trim()
+                    : 'Mostrador',
                 AppColors.brandDarkSurface,
               ),
               _buildArqueoRow(
-                'Material',
-                '${item.materialType.displayName} (${item.quality.displayName})',
-                AppColors.brandDarkSurface,
-              ),
-              _buildArqueoRow(
-                'Peso Bruto / Merma',
-                '${NumberFormatter.formatNumber(item.grossQuantity)} kg / -${NumberFormatter.formatNumber(item.wasteQuantity)} kg',
+                'Fecha / Pago',
+                '${DateFormatter.formatDate(parsedDate)} ${DateFormatter.formatTime12h(parsedDate)} • $paymentLabel',
                 AppColors.brandMuted,
               ),
-              _buildArqueoRow(
-                'Peso Neto Liquidado',
-                '${NumberFormatter.formatNumber(item.netQuantity)} kg',
-                AppColors.brandDarkSurface,
+              const Divider(height: 20),
+              Text(
+                'MATERIALES (${agg.items.length})',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.brandMuted,
+                  letterSpacing: 0.6,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...agg.items.map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.materialName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.brandDarkSurface,
+                              ),
+                            ),
+                            Text(
+                              '${NumberFormatter.formatWeight(item.netWeightGrams / 1000.0, 'kg')} neto • ${NumberFormatter.formatCurrency(item.pricePerKgCents / 100.0)}/kg',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.brandMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        NumberFormatter.formatCurrency(
+                          item.lineTotalCents / 100.0,
+                        ),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.brandDarkSurface,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               const Divider(height: 20),
               _buildArqueoRow(
+                'Total Calculado',
+                NumberFormatter.formatCurrency(
+                  ticket.totalPayableCents / 100.0,
+                ),
+                AppColors.brandMuted,
+              ),
+              _buildArqueoRow(
                 'Total Pagado (Exacto)',
-                NumberFormatter.formatCurrency(item.totalCost),
+                NumberFormatter.formatCurrency(paidCents / 100.0),
                 AppColors.brandDarkSurface,
                 isBold: true,
               ),

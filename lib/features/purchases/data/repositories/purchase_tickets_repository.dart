@@ -10,6 +10,31 @@ final purchaseTicketsRepositoryProvider =
   return PurchaseTicketsRepository(ref.watch(databaseProvider));
 });
 
+/// Stream reactivo de los tickets de compra pagados (`purchase_tickets` + `purchase_ticket_items`).
+final paidPurchaseTicketsStreamProvider =
+    StreamProvider.autoDispose<List<PurchaseTicketAggregate>>((ref) {
+  final repo = ref.watch(purchaseTicketsRepositoryProvider);
+  return repo.watchPaidPurchaseTickets();
+});
+
+/// Stream reactivo del Top 20 de detalles de compra (`purchase_ticket_items`) de tickets pagados.
+final recentPurchaseItemsStreamProvider =
+    StreamProvider.autoDispose<List<RecentPurchaseItemRecord>>((ref) {
+  final repo = ref.watch(purchaseTicketsRepositoryProvider);
+  return repo.watchRecentPurchaseTicketItems(limit: 20);
+});
+
+/// DTO de un renglón de detalle (`purchase_ticket_items`) con su ticket padre (`purchase_tickets`).
+class RecentPurchaseItemRecord {
+  final PurchaseTicket ticket;
+  final PurchaseTicketItem item;
+
+  const RecentPurchaseItemRecord({
+    required this.ticket,
+    required this.item,
+  });
+}
+
 /// DTO de ticket de compra con sus renglones (`purchase_tickets` + `purchase_ticket_items`).
 class PurchaseTicketAggregate {
   final PurchaseTicket ticket;
@@ -220,6 +245,70 @@ class PurchaseTicketsRepository {
               createdAt: nowIso,
             ),
           );
+    });
+  }
+
+  /// Observa en tiempo real los tickets pagados (`PAID`) con sus renglones ordenados del más reciente al más antiguo.
+  Stream<List<PurchaseTicketAggregate>> watchPaidPurchaseTickets() {
+    final query = db.select(db.purchaseTickets)
+      ..where((t) => t.status.equals('PAID'))
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.purchaseDate),
+        (t) => OrderingTerm.desc(t.createdAt),
+      ]);
+
+    return query.watch().asyncMap((tickets) async {
+      if (tickets.isEmpty) return const <PurchaseTicketAggregate>[];
+      final ticketIds = tickets.map((t) => t.id).toList();
+      final allItems = await (db.select(db.purchaseTicketItems)
+            ..where((i) => i.purchaseTicketId.isIn(ticketIds))
+            ..orderBy([(i) => OrderingTerm.asc(i.createdAt)]))
+          .get();
+
+      final itemsByTicket = <String, List<PurchaseTicketItem>>{};
+      for (final item in allItems) {
+        itemsByTicket.putIfAbsent(item.purchaseTicketId, () => []).add(item);
+      }
+
+      return tickets
+          .map(
+            (t) => PurchaseTicketAggregate(
+              ticket: t,
+              items: itemsByTicket[t.id] ?? const <PurchaseTicketItem>[],
+            ),
+          )
+          .toList();
+    });
+  }
+
+  /// Observa en tiempo real los últimos [limit] renglones de `purchase_ticket_items`
+  /// pertenecientes a tickets pagados (`PAID`), ordenados del más reciente al más antiguo.
+  Stream<List<RecentPurchaseItemRecord>> watchRecentPurchaseTicketItems({
+    int limit = 20,
+  }) {
+    final query = db.select(db.purchaseTicketItems).join([
+      innerJoin(
+        db.purchaseTickets,
+        db.purchaseTickets.id.equalsExp(db.purchaseTicketItems.purchaseTicketId),
+      ),
+    ])
+      ..where(db.purchaseTickets.status.equals('PAID'))
+      ..orderBy([
+        OrderingTerm.desc(db.purchaseTickets.purchaseDate),
+        OrderingTerm.desc(db.purchaseTickets.createdAt),
+        OrderingTerm.desc(db.purchaseTicketItems.createdAt),
+      ])
+      ..limit(limit);
+
+    return query.watch().map((rows) {
+      return rows
+          .map(
+            (row) => RecentPurchaseItemRecord(
+              ticket: row.readTable(db.purchaseTickets),
+              item: row.readTable(db.purchaseTicketItems),
+            ),
+          )
+          .toList();
     });
   }
 

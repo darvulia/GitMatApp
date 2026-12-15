@@ -1,29 +1,28 @@
 import 'dart:async';
-import 'dart:io';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
-import '../../../../core/constants/material_types.dart';
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/database/app_database.dart';
+import '../../../../core/services/file_export_service.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
+import '../../../../core/utils/uuid_generator.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
-import '../../../../core/database/mvp_repository.dart';
+import '../../../catalogs/data/repositories/catalogs_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
-import '../../domain/entities/purchase_item.dart';
+import '../../data/repositories/purchase_tickets_repository.dart';
 import '../providers/purchases_provider.dart';
 import '../widgets/export_purchases_history_modal.dart';
 import 'new_purchase_screen.dart';
 
-enum _HistoryPeriodFilter { all, day, week, month, range }
+enum _HistoryPeriodFilter { day, week, month, range }
 
-enum _HistoryCategoryFilter { all, nonFerrous, ferrous }
-
-/// Pantalla de Historial / Registro de Compras (`purchase_tickets` MVP v1.0).
-/// 100% Offline-First, precisión entera (centavos/gramos, redondeo `none`) e inmutabilidad transaccional (cancelación lógica sin borrado físico).
+/// Pantalla de Historial / Registro de Compras (`purchase_tickets` + `purchase_ticket_items`).
+/// 100% Offline-First, filtro `Día` activo por defecto, precisión entera (centavos/gramos)
+/// e inmutabilidad transaccional (cancelación lógica sin borrado físico).
 class PurchasesHistoryScreen extends ConsumerStatefulWidget {
   final ValueChanged<int>? onNavigateTab;
 
@@ -39,23 +38,26 @@ class PurchasesHistoryScreen extends ConsumerStatefulWidget {
 
 class _PurchasesHistoryScreenState
     extends ConsumerState<PurchasesHistoryScreen> {
-  _HistoryPeriodFilter _periodFilter = _HistoryPeriodFilter.all;
-  _HistoryCategoryFilter _categoryFilter = _HistoryCategoryFilter.all;
-  MetalType? _selectedMaterial;
+  // Por defecto el filtro de tiempo DÍA está activo
+  _HistoryPeriodFilter _periodFilter = _HistoryPeriodFilter.day;
+  String? _selectedClassificationId; // null = Todas las categorías
+  String? _selectedMaterialId; // null = Todos
 
-  DateTime _rangeStart = DateTime.now().subtract(const Duration(days: 30));
+  DateTime _rangeStart = DateTime.now().subtract(const Duration(days: 7));
   DateTime _rangeEnd = DateTime.now();
   DateTime? _appliedRangeStart;
   DateTime? _appliedRangeEnd;
 
-  Set<int> _cancelledPurchaseIds = <int>{};
+  List<MaterialClassification> _classifications = const [];
+  List<CatalogMaterial> _materials = const [];
+
   String? _toastMessage;
   Timer? _toastTimer;
 
   @override
   void initState() {
     super.initState();
-    _loadCancelledTicketIds();
+    _loadFilterCatalogs();
   }
 
   @override
@@ -64,63 +66,17 @@ class _PurchasesHistoryScreenState
     super.dispose();
   }
 
-  Future<void> _loadCancelledTicketIds() async {
-    final saved =
-        await ref.read(mvpRepositoryProvider).getCancelledLegacyPurchaseIds();
+  Future<void> _loadFilterCatalogs() async {
+    final repo = ref.read(catalogsRepositoryProvider);
+    final results = await Future.wait([
+      repo.getMaterialClassifications(),
+      repo.getCatalogMaterials(),
+    ]);
     if (!mounted) return;
     setState(() {
-      _cancelledPurchaseIds = saved;
+      _classifications = results[0] as List<MaterialClassification>;
+      _materials = results[1] as List<CatalogMaterial>;
     });
-  }
-
-  Future<void> _markTicketCancelled(PurchaseItem item) async {
-    if (item.id == null) return;
-    final folio = _buildFolio(item);
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surfacePure,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text(
-          'Cancelar Ticket de Compra',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-            color: AppColors.brandDarkSurface,
-          ),
-        ),
-        content: Text(
-          'El ticket $folio pasará a estado CANCELLED sin borrado físico (regla de auditoría MVP v1.0) y se excluirá de los totales vigentes.',
-          style: const TextStyle(fontSize: 12.5, color: AppColors.brandMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Conservar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Cancelar Ticket'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    await ref.read(mvpRepositoryProvider).markLegacyPurchaseCancelled(
-          legacyId: item.id!,
-          folio: folio,
-          totalCents: (item.totalCost * 100).round(),
-        );
-    final updated = {..._cancelledPurchaseIds, item.id!};
-    if (!mounted) return;
-    setState(() => _cancelledPurchaseIds = updated);
-    _showToast('Ticket $folio marcado como CANCELLED (sin borrado físico)');
   }
 
   void _showToast(String message) {
@@ -157,356 +113,302 @@ class _PurchasesHistoryScreenState
     });
   }
 
-  List<PurchaseItem> _applyFilters(List<PurchaseItem> all) {
-    final now = DateTime.now();
-    return all.where((item) {
-      // 1. Period filter
-      final d = item.purchaseDate;
-      final matchesPeriod = switch (_periodFilter) {
-        _HistoryPeriodFilter.all => true,
-        _HistoryPeriodFilter.day =>
-          d.year == now.year && d.month == now.month && d.day == now.day,
-        _HistoryPeriodFilter.week =>
-          d.isAfter(now.subtract(const Duration(days: 7))),
-        _HistoryPeriodFilter.month =>
-          d.year == now.year && d.month == now.month,
-        _HistoryPeriodFilter.range => () {
-            final start = _appliedRangeStart ?? _rangeStart;
-            final end = _appliedRangeEnd ?? _rangeEnd;
-            final startDay = DateTime(start.year, start.month, start.day);
-            final endDay = DateTime(end.year, end.month, end.day, 23, 59, 59);
-            return !d.isBefore(startDay) && !d.isAfter(endDay);
-          }(),
-      };
-      if (!matchesPeriod) return false;
-
-      // 2. Category filter (Ferrosos = Acero; No Ferrosos = Cobre, Bronce, Aluminio)
-      final isFerrous = item.materialType == MetalType.acero;
-      final matchesCategory = switch (_categoryFilter) {
-        _HistoryCategoryFilter.all => true,
-        _HistoryCategoryFilter.ferrous => isFerrous,
-        _HistoryCategoryFilter.nonFerrous => !isFerrous,
-      };
-      if (!matchesCategory) return false;
-
-      // 3. Material filter
-      if (_selectedMaterial != null && item.materialType != _selectedMaterial) {
-        return false;
-      }
-
-      return true;
-    }).toList();
+  DateTime _parseTicketDateLocal(PurchaseTicket ticket) {
+    final parsed = DateTime.tryParse(ticket.purchaseDate) ??
+        DateTime.tryParse(ticket.createdAt) ??
+        DateTime.now();
+    return parsed.toLocal();
   }
 
-  String get _periodLabel => switch (_periodFilter) {
-        _HistoryPeriodFilter.all => 'Todos',
-        _HistoryPeriodFilter.day => 'Día',
-        _HistoryPeriodFilter.week => 'Semana',
-        _HistoryPeriodFilter.month => 'Mensual',
-        _HistoryPeriodFilter.range =>
-          '${DateFormatter.formatDate(_appliedRangeStart ?? _rangeStart)} - ${DateFormatter.formatDate(_appliedRangeEnd ?? _rangeEnd)}',
-      };
+  bool _matchesPeriod(DateTime dateLocal) {
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
 
-  String get _categoryLabel => switch (_categoryFilter) {
-        _HistoryCategoryFilter.all => 'Todas',
-        _HistoryCategoryFilter.nonFerrous => 'No Ferrosos',
-        _HistoryCategoryFilter.ferrous => 'Ferrosos',
-      };
+    switch (_periodFilter) {
+      case _HistoryPeriodFilter.day:
+        return dateLocal.year == now.year &&
+            dateLocal.month == now.month &&
+            dateLocal.day == now.day;
+      case _HistoryPeriodFilter.week:
+        final weekStart = todayStart.subtract(const Duration(days: 6));
+        return !dateLocal.isBefore(weekStart) && !dateLocal.isAfter(todayEnd);
+      case _HistoryPeriodFilter.month:
+        return dateLocal.year == now.year && dateLocal.month == now.month;
+      case _HistoryPeriodFilter.range:
+        final start = _appliedRangeStart ?? _rangeStart;
+        final end = _appliedRangeEnd ?? _rangeEnd;
+        final startDay = DateTime(start.year, start.month, start.day);
+        final endDay = DateTime(end.year, end.month, end.day, 23, 59, 59, 999);
+        return !dateLocal.isBefore(startDay) && !dateLocal.isAfter(endDay);
+    }
+  }
 
-  Future<void> _openExportModal({
-    required List<PurchaseItem> filtered,
-    required int totalSpentCents,
-    required int totalNetGrams,
-    required int totalWasteGrams,
-    required double wastePct,
-  }) async {
+  List<PurchaseTicketAggregate> _applyFilters(
+    List<PurchaseTicketAggregate> all,
+  ) {
+    final hasDetailFilter =
+        _selectedClassificationId != null || _selectedMaterialId != null;
+
+    final result = <PurchaseTicketAggregate>[];
+    for (final agg in all) {
+      if (agg.ticket.status != 'PAID') continue;
+      final localDate = _parseTicketDateLocal(agg.ticket);
+      if (!_matchesPeriod(localDate)) continue;
+
+      if (!hasDetailFilter) {
+        result.add(agg);
+        continue;
+      }
+
+      final matchingItems = agg.items.where((item) {
+        final matchesClass = _selectedClassificationId == null ||
+            item.classificationId == _selectedClassificationId;
+        final matchesMat = _selectedMaterialId == null ||
+            item.materialId == _selectedMaterialId;
+        return matchesClass && matchesMat;
+      }).toList();
+
+      if (matchingItems.isNotEmpty) {
+        result.add(
+          PurchaseTicketAggregate(ticket: agg.ticket, items: matchingItems),
+        );
+      }
+    }
+    return result;
+  }
+
+  String _periodLabel() {
+    return switch (_periodFilter) {
+      _HistoryPeriodFilter.day => 'Día',
+      _HistoryPeriodFilter.week => 'Semana',
+      _HistoryPeriodFilter.month => 'Mensual',
+      _HistoryPeriodFilter.range =>
+        '${DateFormatter.formatDate(_appliedRangeStart ?? _rangeStart)} - ${DateFormatter.formatDate(_appliedRangeEnd ?? _rangeEnd)}',
+    };
+  }
+
+  String _periodCode() {
+    return switch (_periodFilter) {
+      _HistoryPeriodFilter.day => 'DAY',
+      _HistoryPeriodFilter.week => 'WEEK',
+      _HistoryPeriodFilter.month => 'MONTH',
+      _HistoryPeriodFilter.range => 'RANGE',
+    };
+  }
+
+  String _categoryLabel() {
+    if (_selectedClassificationId == null) return 'Todas';
+    for (final c in _classifications) {
+      if (c.id == _selectedClassificationId) return c.name;
+    }
+    return 'Todas';
+  }
+
+  Future<void> _confirmCancelTicket(PurchaseTicketAggregate agg) async {
+    final folio = agg.ticket.folio;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surfacePure,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text(
+          'Cancelar Ticket de Compra',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppColors.brandDarkSurface,
+          ),
+        ),
+        content: Text(
+          'El documento $folio pasará a estado CANCELLED sin borrado físico, generando movimientos inversos en caja e inventario.',
+          style: const TextStyle(fontSize: 12.5, color: AppColors.brandMuted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Conservar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Cancelar Ticket'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    await ref
+        .read(purchaseTicketsRepositoryProvider)
+        .cancelPurchaseTicket(agg.ticket.id);
+    ref.invalidate(paidPurchaseTicketsStreamProvider);
+    ref.invalidate(recentPurchaseItemsStreamProvider);
+    ref.invalidate(purchasesListStreamProvider);
+    if (!mounted) return;
+    _showToast('Documento $folio cancelado (reversión aplicada)');
+  }
+
+  Future<void> _openExportModal(
+    List<PurchaseTicketAggregate> filtered,
+    int totalSpentCents,
+    int totalNetGrams,
+    int totalShrinkageGrams,
+  ) async {
     final config = await showModalBottomSheet<ExportPurchasesHistoryConfig>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => ExportPurchasesHistoryModal(
-        periodLabel: _periodLabel,
-        categoryLabel: _categoryLabel,
+        periodLabel: _periodLabel(),
+        categoryLabel: _categoryLabel(),
         recordCount: filtered.length,
         totalSpentCents: totalSpentCents,
       ),
     );
     if (config == null || !mounted) return;
 
-    await _executeExport(
-      config: config,
-      filtered: filtered,
-      totalSpentCents: totalSpentCents,
-      totalNetGrams: totalNetGrams,
-      totalWasteGrams: totalWasteGrams,
-      wastePct: wastePct,
-    );
-  }
-
-  Future<void> _executeExport({
-    required ExportPurchasesHistoryConfig config,
-    required List<PurchaseItem> filtered,
-    required int totalSpentCents,
-    required int totalNetGrams,
-    required int totalWasteGrams,
-    required double wastePct,
-  }) async {
-    final docsDir = await getApplicationDocumentsDirectory();
-    final reportsDir = Directory(p.join(docsDir.path, 'reports'));
-    if (!reportsDir.existsSync()) {
-      await reportsDir.create(recursive: true);
-    }
     final now = DateTime.now();
     final stamp =
         '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
-
-    final String fileName =
+    final isPdf = config.format == PurchasesExportFormat.printablePdfHtml;
+    final fileName =
         'historial_compras_$stamp.${config.format.extension}';
-    final String filePath = p.join(reportsDir.path, fileName);
 
-    if (config.format == PurchasesExportFormat.excelCsv) {
-      final buffer = StringBuffer('\uFEFF'); // UTF-8 BOM para Excel
+    final buffer = StringBuffer();
+    if (isPdf) {
+      buffer.writeln('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Historial de Compras</title></head><body>');
+      buffer.writeln('<h1>MatApp — Historial de Compras (${_periodLabel()})</h1>');
       if (config.includeFinancialSummary) {
-        buffer.writeln('Resumen Financiero,Valor');
         buffer.writeln(
-          'Total Gastado MXN,"${NumberFormatter.formatCurrency(totalSpentCents / 100.0)}"',
+          '<p>Total gastado: ${NumberFormatter.formatCurrency(totalSpentCents / 100.0)} MXN | Material neto: ${NumberFormatter.formatWeight(totalNetGrams / 1000.0, 'kg')} | Merma: ${NumberFormatter.formatWeight(totalShrinkageGrams / 1000.0, 'kg')}</p>',
         );
-        buffer.writeln(
-          'Material Neto kg,${(totalNetGrams / 1000.0).toStringAsFixed(2)}',
-        );
-        buffer.writeln(
-          'Merma kg,${(totalWasteGrams / 1000.0).toStringAsFixed(2)} (${wastePct.toStringAsFixed(1)}%)',
-        );
-        buffer.writeln('');
       }
-      final headers = <String>[
-        'Folio',
-        'Fecha',
-        'Material',
-        'Calidad',
-        if (config.includeSellerAndRate) 'Vendedor',
-        'Estado',
-        'Peso Bruto (kg)',
-        'Merma (kg)',
-        'Peso Neto (kg)',
-        if (config.includeSellerAndRate) 'Tarifa/kg (MXN)',
-        'Total Pagado (MXN)',
-      ];
-      buffer.writeln(headers.join(','));
-      for (final item in filtered) {
-        final isCancelled =
-            item.id != null && _cancelledPurchaseIds.contains(item.id);
-        final cols = <String>[
-          _buildFolio(item),
-          DateFormatter.formatDate(item.purchaseDate),
-          item.materialType.displayName,
-          item.quality.displayName,
-          if (config.includeSellerAndRate)
-            '"${(item.supplierName ?? 'Mostrador').replaceAll('"', '""')}"',
-          isCancelled ? 'CANCELLED' : 'PAID',
-          item.grossQuantity.toStringAsFixed(2),
-          item.wasteQuantity.toStringAsFixed(2),
-          item.netQuantity.toStringAsFixed(2),
-          if (config.includeSellerAndRate) item.unitPrice.toStringAsFixed(2),
-          item.totalCost.toStringAsFixed(2),
-        ];
-        buffer.writeln(cols.join(','));
+      buffer.writeln('<table border="1" cellspacing="0" cellpadding="6"><tr><th>Folio</th><th>Fecha</th><th>Material</th><th>Peso Neto (kg)</th>${config.includeSellerAndRate ? '<th>Vendedor</th><th>Tarifa/kg</th>' : ''}<th>Subtotal</th></tr>');
+      for (final agg in filtered) {
+        final dt = DateFormatter.formatDate(_parseTicketDateLocal(agg.ticket));
+        for (final item in agg.items) {
+          buffer.writeln(
+            '<tr><td>${agg.ticket.folio}</td><td>$dt</td><td>${item.materialName}</td><td>${(item.netWeightGrams / 1000.0).toStringAsFixed(2)}</td>${config.includeSellerAndRate ? '<td>${agg.ticket.sellerName ?? 'Mostrador'}</td><td>${NumberFormatter.formatCurrency(item.pricePerKgCents / 100.0)}</td>' : ''}<td>${NumberFormatter.formatCurrency(item.lineTotalCents / 100.0)}</td></tr>',
+          );
+        }
       }
-      await File(filePath).writeAsString(buffer.toString());
+      buffer.writeln('</table></body></html>');
     } else {
-      final summaryHtml = config.includeFinancialSummary
-          ? '<div style="background:#141E38;color:#fff;padding:14px;border-radius:12px;margin:12px 0;">'
-              '<strong>Total Gastado:</strong> ${NumberFormatter.formatCurrency(totalSpentCents / 100.0)} MXN &nbsp;|&nbsp; '
-              '<strong>Material Neto:</strong> ${NumberFormatter.formatNumber(totalNetGrams / 1000.0)} kg &nbsp;|&nbsp; '
-              '<strong>Merma:</strong> ${NumberFormatter.formatNumber(totalWasteGrams / 1000.0)} kg (${wastePct.toStringAsFixed(1)}%)'
-              '</div>'
-          : '';
-      final sellerTh = config.includeSellerAndRate
-          ? '<th>Vendedor</th><th>Tarifa/kg</th>'
-          : '';
-      final rows = filtered.map((item) {
-        final isCancelled =
-            item.id != null && _cancelledPurchaseIds.contains(item.id);
-        final sellerTd = config.includeSellerAndRate
-            ? '<td>${item.supplierName ?? 'Mostrador'}</td><td style="text-align:right">${NumberFormatter.formatCurrency(item.unitPrice)}</td>'
-            : '';
-        return '<tr>'
-            '<td>${_buildFolio(item)}</td>'
-            '<td>${DateFormatter.formatDate(item.purchaseDate)}</td>'
-            '<td>${item.materialType.displayName} (${item.quality.displayName})</td>'
-            '$sellerTd'
-            '<td>${isCancelled ? 'CANCELLED' : 'PAID'}</td>'
-            '<td style="text-align:right">${NumberFormatter.formatNumber(item.grossQuantity)} kg</td>'
-            '<td style="text-align:right">${NumberFormatter.formatNumber(item.netQuantity)} kg</td>'
-            '<td style="text-align:right">${NumberFormatter.formatCurrency(item.totalCost)}</td>'
-            '</tr>';
-      }).join('\n');
-
-      final html = '''<!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8" /><title>Registro de Compras</title>
-<style>body{font-family:sans-serif;color:#141E38;padding:24px;}table{width:100%;border-collapse:collapse;margin-top:14px;}th,td{border:1px solid #E5E0D5;padding:8px;font-size:13px;text-align:left;}th{background:#FFF4E0;}</style></head>
-<body>
-<h1>Registro de Compras — MatApp (Sin QR)</h1>
-<p><strong>Período:</strong> $_periodLabel • <strong>Categoría:</strong> $_categoryLabel • <strong>Registros:</strong> ${filtered.length} • <strong>Generado:</strong> ${DateFormatter.formatDate(now)} ${DateFormatter.formatTime12h(now)}</p>
-$summaryHtml
-<table><thead><tr><th>Folio</th><th>Fecha</th><th>Material</th>$sellerTh<th>Estado</th><th>Bruto</th><th>Neto</th><th>Total</th></tr></thead>
-<tbody>$rows</tbody></table></body></html>''';
-      await File(filePath).writeAsString(html);
-    }
-
-    if (config.action == PurchasesExportAction.whatsapp ||
-        config.action == PurchasesExportAction.email) {
-      final shareSummary =
-          'Reporte de Compras MatApp ($_periodLabel | $_categoryLabel)\n'
-          'Registros: ${filtered.length}\n'
-          'Total Gastado: ${NumberFormatter.formatCurrency(totalSpentCents / 100.0)} MXN\n'
-          'Material Neto: ${NumberFormatter.formatNumber(totalNetGrams / 1000.0)} kg\n'
-          'Archivo local: $filePath';
-      await Clipboard.setData(ClipboardData(text: shareSummary));
-      final channel = config.action == PurchasesExportAction.whatsapp
-          ? 'WhatsApp'
-          : 'Correo';
-      _showToast(
-        'Reporte $fileName listo y resumen copiado para $channel',
+      buffer.writeln(
+        config.includeSellerAndRate
+            ? 'Folio,Fecha,Vendedor,Material,PesoBrutoKg,MermaKg,PesoNetoKg,TarifaPorKg,Subtotal'
+            : 'Folio,Fecha,Material,PesoBrutoKg,MermaKg,PesoNetoKg,Subtotal',
       );
-      return;
+      for (final agg in filtered) {
+        final dt = DateFormatter.formatDate(_parseTicketDateLocal(agg.ticket));
+        for (final item in agg.items) {
+          final gross = (item.grossWeightGrams / 1000.0).toStringAsFixed(2);
+          final shrink =
+              (item.shrinkageWeightGrams / 1000.0).toStringAsFixed(2);
+          final net = (item.netWeightGrams / 1000.0).toStringAsFixed(2);
+          final rate = (item.pricePerKgCents / 100.0).toStringAsFixed(2);
+          final total = (item.lineTotalCents / 100.0).toStringAsFixed(2);
+          if (config.includeSellerAndRate) {
+            buffer.writeln(
+              '${agg.ticket.folio},$dt,"${agg.ticket.sellerName ?? 'Mostrador'}","${item.materialName}",$gross,$shrink,$net,$rate,$total',
+            );
+          } else {
+            buffer.writeln(
+              '${agg.ticket.folio},$dt,"${item.materialName}",$gross,$shrink,$net,$total',
+            );
+          }
+        }
+      }
     }
 
-    _showToast('Reporte $fileName guardado localmente');
-  }
+    final file = await ref.read(fileExportServiceProvider).saveText(
+          fileName: fileName,
+          content: buffer.toString(),
+        );
 
-  String _buildFolio(PurchaseItem item) {
-    final d = item.purchaseDate;
-    final datePart =
-        '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
-    return 'CMP-$datePart-${(item.id ?? 1).toString().padLeft(4, '0')}';
-  }
+    final sharedVia = switch (config.action) {
+      PurchasesExportAction.download => 'DOWNLOAD',
+      PurchasesExportAction.whatsapp => 'WHATSAPP',
+      PurchasesExportAction.email => 'EMAIL',
+    };
 
-  void _openTicketDetail(PurchaseItem item) {
-    final folio = _buildFolio(item);
-    final isCancelled =
-        item.id != null && _cancelledPurchaseIds.contains(item.id);
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.surfacePure,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.borderWarm,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
+    await ref.read(purchaseTicketsRepositoryProvider).insertReportExport(
+          ReportExportsCompanion.insert(
+            id: UuidGenerator.v4(),
+            format: isPdf ? 'PDF' : 'XLSX',
+            periodType: _periodCode(),
+            startDate: Value(
+              _periodFilter == _HistoryPeriodFilter.range
+                  ? (_appliedRangeStart ?? _rangeStart).toIso8601String()
+                  : null,
             ),
-            const SizedBox(height: 14),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  folio,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.brandDarkSurface,
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isCancelled
-                        ? const Color(0xFFFEF2F2)
-                        : const Color(0xFFECFDF5),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    isCancelled ? 'CANCELADO' : 'PAGADO (PAID)',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: isCancelled
-                          ? AppColors.error
-                          : const Color(0xFF047857),
-                    ),
-                  ),
-                ),
-              ],
+            endDate: Value(
+              _periodFilter == _HistoryPeriodFilter.range
+                  ? (_appliedRangeEnd ?? _rangeEnd).toIso8601String()
+                  : null,
             ),
-            const SizedBox(height: 12),
-            _buildDetailLine('Fecha', DateFormatter.formatDate(item.purchaseDate)),
-            _buildDetailLine('Vendedor', item.supplierName ?? 'Mostrador'),
-            _buildDetailLine(
-              'Material',
-              '${item.materialType.displayName} • Calidad ${item.quality.displayName}',
-            ),
-            _buildDetailLine(
-              'Peso Bruto',
-              '${NumberFormatter.formatNumber(item.grossQuantity)} kg',
-            ),
-            _buildDetailLine(
-              'Merma Descontada',
-              '-${NumberFormatter.formatNumber(item.wasteQuantity)} kg (${item.wastePercentage.toStringAsFixed(1)}%)',
-            ),
-            _buildDetailLine(
-              'Peso Neto Liquidado',
-              '${NumberFormatter.formatNumber(item.netQuantity)} kg',
-            ),
-            _buildDetailLine(
-              'Precio / kg',
-              NumberFormatter.formatCurrency(item.unitPrice),
-            ),
-            const Divider(height: 20),
-            _buildDetailLine(
-              'Total Pagado (Exacto 2d)',
-              NumberFormatter.formatCurrency(item.totalCost),
-              bold: true,
-            ),
-          ],
-        ),
-      ),
-    );
+            classificationFilter: Value(_categoryLabel()),
+            includeFinancialSummary: Value(config.includeFinancialSummary),
+            includeSellerAndRateDetail: Value(config.includeSellerAndRate),
+            recordCount: Value(filtered.length),
+            totalSpentCents: Value(totalSpentCents),
+            fileName: fileName,
+            filePath: file.path,
+            sharedVia: Value(sharedVia),
+            createdAt: now.toIso8601String(),
+          ),
+        );
+
+    if (config.action != PurchasesExportAction.download) {
+      await Clipboard.setData(ClipboardData(text: file.path));
+    }
+
+    if (!mounted) return;
+    _showToast('Reporte guardado localmente: $fileName');
   }
 
   @override
   Widget build(BuildContext context) {
-    final purchasesAsync = ref.watch(purchasesListStreamProvider);
-    final allPurchases = purchasesAsync.valueOrNull ?? const <PurchaseItem>[];
-    final filtered = _applyFilters(allPurchases);
+    final ticketsAsync = ref.watch(paidPurchaseTicketsStreamProvider);
+    final allTickets =
+        ticketsAsync.valueOrNull ?? const <PurchaseTicketAggregate>[];
+    final filtered = _applyFilters(allTickets);
 
-    // Solo los tickets vigentes (PAID, no cancelados) suman a los totales del período
-    final activeFiltered = filtered
-        .where(
-          (p) => p.id == null || !_cancelledPurchaseIds.contains(p.id),
-        )
-        .toList();
+    final hasDetailFilter =
+        _selectedClassificationId != null || _selectedMaterialId != null;
 
-    final int totalSpentCents = activeFiltered.fold<int>(
-      0,
-      (sum, item) => sum + (item.totalCost * 100).round(),
-    );
-    final int totalNetGrams = activeFiltered.fold<int>(
-      0,
-      (sum, item) => sum + (item.netQuantity * 1000).round(),
-    );
-    final int totalWasteGrams = activeFiltered.fold<int>(
-      0,
-      (sum, item) => sum + (item.wasteQuantity * 1000).round(),
-    );
-    final int totalGrossGrams = totalNetGrams + totalWasteGrams;
-    final double wastePct = totalGrossGrams > 0
-        ? (totalWasteGrams / totalGrossGrams) * 100.0
+    int totalSpentCents = 0;
+    int totalGrossGrams = 0;
+    int totalShrinkageGrams = 0;
+    int totalNetGrams = 0;
+
+    for (final agg in filtered) {
+      if (hasDetailFilter) {
+        for (final item in agg.items) {
+          totalSpentCents += item.lineTotalCents;
+          totalGrossGrams += item.grossWeightGrams;
+          totalShrinkageGrams += item.shrinkageWeightGrams;
+          totalNetGrams += item.netWeightGrams;
+        }
+      } else {
+        totalSpentCents += agg.ticket.totalPaidCents > 0
+            ? agg.ticket.totalPaidCents
+            : agg.ticket.totalPayableCents;
+        for (final item in agg.items) {
+          totalGrossGrams += item.grossWeightGrams;
+          totalShrinkageGrams += item.shrinkageWeightGrams;
+          totalNetGrams += item.netWeightGrams;
+        }
+      }
+    }
+
+    final shrinkagePct = totalGrossGrams > 0
+        ? (totalShrinkageGrams / totalGrossGrams) * 100.0
         : 0.0;
 
     return Scaffold(
@@ -518,71 +420,35 @@ $summaryHtml
           children: [
             Column(
               children: [
-                // ── TopAppBar Homologada ────────────────────────────────────
+                // ── TopAppBar (Homologado Inicio) ──────────────────────────
                 OperatorHeader(
                   operatorName: 'Alex Harrison',
                   operatorRole: 'Comprador • Caja Principal',
-                  onNotificationTap: () => _showToast(
-                    '${activeFiltered.length} tickets pagados en el filtro actual',
-                  ),
+                  onNotificationTap: () {
+                    _showToast(
+                      '${filtered.length} documentos en ${_periodLabel()}',
+                    );
+                  },
                 ),
 
-                // ── Contenido Desplazable ───────────────────────────────────
+                // ── Contenido principal desplazable ────────────────────────
                 Expanded(
                   child: RefreshIndicator(
                     color: AppColors.brandDarkSurface,
                     backgroundColor: AppColors.brandYellow,
                     onRefresh: () async {
-                      ref.invalidate(purchasesListStreamProvider);
-                      await _loadCancelledTicketIds();
+                      ref.invalidate(paidPurchaseTicketsStreamProvider);
+                      await _loadFilterCatalogs();
                     },
                     child: SingleChildScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 126),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 130),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Back pill contextual hacia Inicio
-                          GestureDetector(
-                            onTap: () => Navigator.of(context).pop(),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfacePure,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: const Color(0xFFE5E0D5),
-                                ),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.arrow_back_rounded,
-                                    size: 15,
-                                    color: AppColors.brandDarkSurface,
-                                  ),
-                                  SizedBox(width: 5),
-                                  Text(
-                                    'Inicio',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.brandDarkSurface,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-
-                          // 1. Section Title & Export / Refresh Actions
+                          // 1. Título y Acciones (Exportar + Refresh)
                           Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               const Expanded(
                                 child: Column(
@@ -595,8 +461,8 @@ $summaryHtml
                                       style: TextStyle(
                                         fontSize: 22,
                                         fontWeight: FontWeight.w800,
-                                        color: AppColors.brandDarkSurface,
-                                        letterSpacing: -0.4,
+                                        color: Color(0xFF141E38),
+                                        letterSpacing: -0.3,
                                       ),
                                     ),
                                     SizedBox(height: 2),
@@ -613,362 +479,126 @@ $summaryHtml
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.brandYellow,
-                                  foregroundColor: AppColors.brandDarkSurface,
-                                  elevation: 0,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: const BorderSide(
-                                      color: Color(0xFFE5E0D5),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  GestureDetector(
+                                    onTap: () => _openExportModal(
+                                      filtered,
+                                      totalSpentCents,
+                                      totalNetGrams,
+                                      totalShrinkageGrams,
+                                    ),
+                                    child: Container(
+                                      height: 40,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF4B23E),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFFE5E0D5),
+                                        ),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.download_rounded,
+                                            size: 18,
+                                            color: Color(0xFF141E38),
+                                          ),
+                                          SizedBox(width: 6),
+                                          Text(
+                                            'Exportar',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF141E38),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                                onPressed: () => _openExportModal(
-                                  filtered: filtered,
-                                  totalSpentCents: totalSpentCents,
-                                  totalNetGrams: totalNetGrams,
-                                  totalWasteGrams: totalWasteGrams,
-                                  wastePct: wastePct,
-                                ),
-                                icon: const Icon(
-                                  Icons.download_rounded,
-                                  size: 17,
-                                ),
-                                label: const Text(
-                                  'Exportar',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: () {
-                                  ref.invalidate(purchasesListStreamProvider);
-                                  _showToast('Registro actualizado');
-                                },
-                                child: Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.surfacePure,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: const Color(0xFFE5E0D5),
+                                  const SizedBox(width: 8),
+                                  GestureDetector(
+                                    onTap: () async {
+                                      ref.invalidate(
+                                        paidPurchaseTicketsStreamProvider,
+                                      );
+                                      await _loadFilterCatalogs();
+                                      if (mounted) {
+                                        _showToast('Historial actualizado');
+                                      }
+                                    },
+                                    child: Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFFE5E0D5),
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.refresh_rounded,
+                                        size: 20,
+                                        color: Color(0xFF141E38),
+                                      ),
                                     ),
                                   ),
-                                  child: const Center(
-                                    child: Icon(
-                                      Icons.refresh_rounded,
-                                      size: 20,
-                                      color: AppColors.brandDarkSurface,
-                                    ),
-                                  ),
-                                ),
+                                ],
                               ),
                             ],
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 16),
 
                           // 2. Hero Summary Card (Midnight Navy #141E38)
                           _buildHeroSummaryCard(
                             totalSpentCents: totalSpentCents,
                             totalNetGrams: totalNetGrams,
-                            totalWasteGrams: totalWasteGrams,
-                            wastePct: wastePct,
+                            totalShrinkageGrams: totalShrinkageGrams,
+                            shrinkagePct: shrinkagePct,
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 16),
 
                           // 3. Period Segmented Pills (Día, Semana, Mensual, Rango)
-                          Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfacePure,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: const Color(0xFFE5E0D5),
-                              ),
-                              boxShadow: const [AppShadows.soft],
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: _buildPeriodBtn(
-                                    label: 'Día',
-                                    active: _periodFilter ==
-                                        _HistoryPeriodFilter.day,
-                                    onTap: () => setState(
-                                      () => _periodFilter =
-                                          _periodFilter ==
-                                                  _HistoryPeriodFilter.day
-                                              ? _HistoryPeriodFilter.all
-                                              : _HistoryPeriodFilter.day,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: _buildPeriodBtn(
-                                    label: 'Semana',
-                                    active: _periodFilter ==
-                                        _HistoryPeriodFilter.week,
-                                    onTap: () => setState(
-                                      () => _periodFilter =
-                                          _periodFilter ==
-                                                  _HistoryPeriodFilter.week
-                                              ? _HistoryPeriodFilter.all
-                                              : _HistoryPeriodFilter.week,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: _buildPeriodBtn(
-                                    label: 'Mensual',
-                                    active: _periodFilter ==
-                                        _HistoryPeriodFilter.month,
-                                    onTap: () => setState(
-                                      () => _periodFilter =
-                                          _periodFilter ==
-                                                  _HistoryPeriodFilter.month
-                                              ? _HistoryPeriodFilter.all
-                                              : _HistoryPeriodFilter.month,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: _buildPeriodBtn(
-                                    label: 'Rango',
-                                    icon: Icons.date_range_rounded,
-                                    active: _periodFilter ==
-                                        _HistoryPeriodFilter.range,
-                                    onTap: () => setState(
-                                      () => _periodFilter =
-                                          _HistoryPeriodFilter.range,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          _buildPeriodSelector(),
 
-                          // Date Range Picker (Visible when Rango is selected)
                           if (_periodFilter == _HistoryPeriodFilter.range) ...[
                             const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _buildDateBox(
-                                    label: 'FECHA INICIO',
-                                    date: _rangeStart,
-                                    onTap: () => _pickDate(isStart: true),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: _buildDateBox(
-                                    label: 'FECHA FIN',
-                                    date: _rangeEnd,
-                                    onTap: () => _pickDate(isStart: false),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
-                                      backgroundColor: AppColors.surfacePure,
-                                      foregroundColor:
-                                          AppColors.brandDarkSurface,
-                                      side: const BorderSide(
-                                        color: Color(0xFFE5E0D5),
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 10,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                    onPressed: () {
-                                      setState(() {
-                                        _appliedRangeStart = null;
-                                        _appliedRangeEnd = null;
-                                        _periodFilter =
-                                            _HistoryPeriodFilter.all;
-                                      });
-                                    },
-                                    child: const Text(
-                                      'Limpiar',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.brandYellow,
-                                      foregroundColor:
-                                          AppColors.brandDarkSurface,
-                                      elevation: 0,
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 10,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                    onPressed: () {
-                                      setState(() {
-                                        _appliedRangeStart = _rangeStart;
-                                        _appliedRangeEnd = _rangeEnd;
-                                      });
-                                      _showToast('Rango de fechas aplicado');
-                                    },
-                                    child: const Text(
-                                      'Aplicar',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                            _buildRangeSelectorControls(),
                           ],
                           const SizedBox(height: 12),
 
                           // 4. Category Chips
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                _buildCategoryChip(
-                                  label: 'Todas las categorías',
-                                  selected: _categoryFilter ==
-                                      _HistoryCategoryFilter.all,
-                                  onTap: () => setState(
-                                    () => _categoryFilter =
-                                        _HistoryCategoryFilter.all,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip(
-                                  label: 'No Ferrosos',
-                                  selected: _categoryFilter ==
-                                      _HistoryCategoryFilter.nonFerrous,
-                                  onTap: () => setState(
-                                    () => _categoryFilter =
-                                        _HistoryCategoryFilter.nonFerrous,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip(
-                                  label: 'Ferrosos',
-                                  selected: _categoryFilter ==
-                                      _HistoryCategoryFilter.ferrous,
-                                  onTap: () => setState(
-                                    () => _categoryFilter =
-                                        _HistoryCategoryFilter.ferrous,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          _buildCategoryChips(),
                           const SizedBox(height: 10),
 
                           // 5. Material Horizontal Chips
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                _buildMaterialChip(
-                                  label: 'Todos',
-                                  selected: _selectedMaterial == null,
-                                  showCheck: true,
-                                  onTap: () =>
-                                      setState(() => _selectedMaterial = null),
-                                ),
-                                const SizedBox(width: 8),
-                                ...MetalType.values.map(
-                                  (metal) => Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: _buildMaterialChip(
-                                      label: metal.displayName,
-                                      selected: _selectedMaterial == metal,
-                                      showCheck: false,
-                                      onTap: () => setState(
-                                        () => _selectedMaterial = metal,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 14),
+                          _buildMaterialChips(),
+                          const SizedBox(height: 16),
 
-                          // 6. Purchase Records List
-                          if (filtered.isEmpty)
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 32,
-                                horizontal: 16,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfacePure,
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: const Color(0xFFE5E0D5),
+                          // 6. Purchase Records List (Documento + Detalle)
+                          if (ticketsAsync.isLoading && allTickets.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 40),
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: AppColors.brandYellow,
                                 ),
-                              ),
-                              child: const Column(
-                                children: [
-                                  Icon(
-                                    Icons.receipt_long_outlined,
-                                    size: 36,
-                                    color: AppColors.brandMuted,
-                                  ),
-                                  SizedBox(height: 8),
-                                  Text(
-                                    'No hay compras en este filtro',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.brandDarkSurface,
-                                    ),
-                                  ),
-                                  SizedBox(height: 4),
-                                  Text(
-                                    'Prueba cambiando el período, categoría o material.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.brandMuted,
-                                    ),
-                                  ),
-                                ],
                               ),
                             )
+                          else if (filtered.isEmpty)
+                            _buildEmptyState()
                           else
                             ...filtered.map(
-                              (item) => Padding(
+                              (agg) => Padding(
                                 padding: const EdgeInsets.only(bottom: 12),
-                                child: _buildPurchaseRecordCard(item),
+                                child: _buildDocumentCard(agg),
                               ),
                             ),
                         ],
@@ -979,65 +609,66 @@ $summaryHtml
               ],
             ),
 
-            // ── Toast Contextual Flotante ────────────────────────────────────
             if (_toastMessage != null)
               Positioned(
-                left: 24,
-                right: 24,
-                bottom: 96,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 11,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.brandDarkSurface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF334155)),
-                    boxShadow: const [AppShadows.cardDark],
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.check_circle_rounded,
-                        color: AppColors.brandYellow,
-                        size: 19,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _toastMessage!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                top: 12,
+                left: 20,
+                right: 20,
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF141E38),
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: const [AppShadows.soft],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          size: 16,
+                          color: Color(0xFFF4B23E),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            _toastMessage!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
           ],
         ),
       ),
-
-      // ── Cápsula Inferior Flotante Obligatoria (Inicio activo = index 0) ────
       bottomNavigationBar: FloatingAmberBottomNav(
         currentIndex: 0,
         onTabSelected: (index) {
-          if (index == 0) {
-            Navigator.of(context).pop();
-            return;
-          }
           Navigator.of(context).pop();
           widget.onNavigateTab?.call(index);
         },
         onAddPressed: () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const NewPurchaseScreen()),
+            MaterialPageRoute(
+              builder: (_) => NewPurchaseScreen(
+                onNavigateTab: widget.onNavigateTab,
+              ),
+            ),
           );
         },
       ),
@@ -1047,341 +678,512 @@ $summaryHtml
   Widget _buildHeroSummaryCard({
     required int totalSpentCents,
     required int totalNetGrams,
-    required int totalWasteGrams,
-    required double wastePct,
+    required int totalShrinkageGrams,
+    required double shrinkagePct,
   }) {
     return Container(
       width: double.infinity,
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.brandDarkSurface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [AppShadows.cardDark],
+        color: const Color(0xFF141E38),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF141E38).withValues(alpha: 0.16),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -28,
-              top: -28,
-              child: Container(
-                width: 128,
-                height: 128,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.brandYellow.withValues(alpha: 0.12),
-                ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -36,
+            top: -36,
+            child: Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFFF4B23E).withValues(alpha: 0.10),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'TOTAL GASTADO',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white.withValues(alpha: 0.72),
-                          letterSpacing: 0.7,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: const Text(
-                          'Resumen del período',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.brandYellow,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(
-                          NumberFormatter.formatCurrency(
-                            totalSpentCents / 100.0,
-                          ),
-                          style: const TextStyle(
-                            fontSize: 30,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Text(
-                          'MXN',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.brandYellow,
-                          ),
-                        ),
-                      ],
+                  Text(
+                    'TOTAL GASTADO',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: Colors.white.withValues(alpha: 0.7),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Divider(
-                    height: 1,
-                    color: Colors.white.withValues(alpha: 0.12),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'MATERIAL NETO',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white.withValues(alpha: 0.62),
-                                  letterSpacing: 0.6,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  '${NumberFormatter.formatNumber(totalNetGrams / 1000.0)} kg',
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF4ADE80),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'Resumen del período',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFF4B23E),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'MERMA (${wastePct.toStringAsFixed(1)}%)',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white.withValues(alpha: 0.62),
-                                  letterSpacing: 0.6,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  '${NumberFormatter.formatNumber(totalWasteGrams / 1000.0)} kg',
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.brandYellow,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPeriodBtn({
-    required String label,
-    IconData? icon,
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-        decoration: BoxDecoration(
-          color: active ? AppColors.brandYellow : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                Icon(
-                  icon,
-                  size: 15,
-                  color: active
-                      ? AppColors.brandDarkSurface
-                      : const Color(0xFF64748B),
+              const SizedBox(height: 10),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      NumberFormatter.formatCurrency(totalSpentCents / 100.0),
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Text(
+                      'MXN',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFF4B23E),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 3),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                  color: active
-                      ? AppColors.brandDarkSurface
-                      : const Color(0xFF64748B),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.only(top: 14),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.1),
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'MATERIAL NETO',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: Colors.white.withValues(alpha: 0.6),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                NumberFormatter.formatWeight(
+                                  totalNetGrams / 1000.0,
+                                  'kg',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF4ADE80),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'MERMA (${shrinkagePct.toStringAsFixed(1)}%)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: Colors.white.withValues(alpha: 0.6),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                NumberFormatter.formatWeight(
+                                  totalShrinkageGrams / 1000.0,
+                                  'kg',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFF4B23E),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildDateBox({
-    required String label,
-    required DateTime date,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: AppColors.surfacePure,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE5E0D5)),
-          boxShadow: const [AppShadows.soft],
+  Widget _buildPeriodSelector() {
+    Widget buildPill(_HistoryPeriodFilter filter, String label, {IconData? icon}) {
+      final selected = _periodFilter == filter;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() => _periodFilter = filter),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xFFF4B23E) : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: 15,
+                    color: selected
+                        ? const Color(0xFF141E38)
+                        : const Color(0xFF64748B),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w600,
+                        color: selected
+                            ? const Color(0xFF141E38)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFE5E0D5)),
+      ),
+      child: Row(
+        children: [
+          buildPill(_HistoryPeriodFilter.day, 'Día'),
+          buildPill(_HistoryPeriodFilter.week, 'Semana'),
+          buildPill(_HistoryPeriodFilter.month, 'Mensual'),
+          buildPill(
+            _HistoryPeriodFilter.range,
+            'Rango',
+            icon: Icons.date_range_rounded,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRangeSelectorControls() {
+    return Column(
+      children: [
+        Row(
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF64748B),
-                    ),
+              child: GestureDetector(
+                onTap: () => _pickDate(isStart: true),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE5E0D5)),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    DateFormatter.formatDate(date),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.brandDarkSurface,
-                    ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'FECHA INICIO',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              DateFormatter.formatDate(_rangeStart),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF141E38),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.calendar_today_rounded,
+                        size: 17,
+                        color: Color(0xFF64748B),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
-            const Icon(
-              Icons.calendar_today_rounded,
-              size: 16,
-              color: Color(0xFF64748B),
+            const SizedBox(width: 8),
+            Expanded(
+              child: GestureDetector(
+                onTap: () => _pickDate(isStart: false),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE5E0D5)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'FECHA FIN',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              DateFormatter.formatDate(_rangeEnd),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF141E38),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.calendar_today_rounded,
+                        size: 17,
+                        color: Color(0xFF64748B),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ],
         ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () {
+                  setState(() {
+                    _rangeStart =
+                        DateTime.now().subtract(const Duration(days: 7));
+                    _rangeEnd = DateTime.now();
+                    _appliedRangeStart = null;
+                    _appliedRangeEnd = null;
+                  });
+                },
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF141E38),
+                  side: const BorderSide(color: Color(0xFFE5E0D5)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text(
+                  'Limpiar',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ElevatedButton(
+                onPressed: () {
+                  setState(() {
+                    _appliedRangeStart = _rangeStart;
+                    _appliedRangeEnd = _rangeEnd;
+                  });
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFF4B23E),
+                  foregroundColor: const Color(0xFF141E38),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text(
+                  'Aplicar',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCategoryChips() {
+    return SizedBox(
+      height: 34,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          _buildChip(
+            label: 'Todas las categorías',
+            selected: _selectedClassificationId == null,
+            isPill: true,
+            onTap: () => setState(() => _selectedClassificationId = null),
+          ),
+          ..._classifications.map(
+            (c) => Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: _buildChip(
+                label: c.name,
+                selected: _selectedClassificationId == c.id,
+                isPill: true,
+                onTap: () => setState(() => _selectedClassificationId = c.id),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildCategoryChip({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.brandDarkSurface : AppColors.surfacePure,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected
-                ? AppColors.brandDarkSurface
-                : const Color(0xFFE5E0D5),
+  Widget _buildMaterialChips() {
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          _buildChip(
+            label: 'Todos',
+            selected: _selectedMaterialId == null,
+            showCheck: true,
+            isPill: false,
+            onTap: () => setState(() => _selectedMaterialId = null),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            color: selected ? Colors.white : const Color(0xFF64748B),
+          ..._materials.map(
+            (m) => Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: _buildChip(
+                label: m.name,
+                selected: _selectedMaterialId == m.id,
+                showCheck: true,
+                isPill: false,
+                onTap: () => setState(() => _selectedMaterialId = m.id),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildMaterialChip({
+  Widget _buildChip({
     required String label,
     required bool selected,
-    required bool showCheck,
+    required bool isPill,
     required VoidCallback onTap,
+    bool showCheck = false,
   }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: isPill ? 6 : 8,
+        ),
         decoration: BoxDecoration(
-          color: selected ? AppColors.brandDarkSurface : AppColors.surfacePure,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected
-                ? AppColors.brandDarkSurface
-                : const Color(0xFFE5E0D5),
-          ),
+          color: selected ? const Color(0xFF141E38) : Colors.white,
+          borderRadius: BorderRadius.circular(isPill ? 999 : 12),
+          border: selected ? null : Border.all(color: const Color(0xFFE5E0D5)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1394,8 +1196,12 @@ $summaryHtml
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                color: selected ? Colors.white : AppColors.brandDarkSurface,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected
+                    ? Colors.white
+                    : (isPill
+                        ? const Color(0xFF64748B)
+                        : const Color(0xFF141E38)),
               ),
             ),
           ],
@@ -1404,321 +1210,318 @@ $summaryHtml
     );
   }
 
-  Widget _buildPurchaseRecordCard(PurchaseItem item) {
-    final isCancelled =
-        item.id != null && _cancelledPurchaseIds.contains(item.id);
-    final isCopper = item.materialType == MetalType.cobre;
-    final isBronze = item.materialType == MetalType.bronce;
-
-    final Color badgeBg = isCopper
-        ? const Color(0xFFFFF4E0)
-        : isBronze
-            ? const Color(0xFFFEF3C7)
-            : AppColors.brandDarkSurface.withValues(alpha: 0.08);
-    final Color badgeText = isCopper
-        ? const Color(0xFFB45309)
-        : isBronze
-            ? const Color(0xFF92400E)
-            : AppColors.brandDarkSurface;
-    final Color badgeBorder = isCopper
-        ? AppColors.brandYellow.withValues(alpha: 0.45)
-        : isBronze
-            ? const Color(0xFFFCD34D)
-            : AppColors.brandDarkSurface.withValues(alpha: 0.18);
-
-    return GestureDetector(
-      onTap: () => _openTicketDetail(item),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: AppColors.surfacePure,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: isCancelled
-                ? const Color(0xFFFECACA)
-                : const Color(0xFFE5E0D5),
+  Widget _buildEmptyState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE5E0D5)),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.receipt_long_outlined,
+            size: 36,
+            color: Color(0xFF64748B),
           ),
-          boxShadow: const [AppShadows.soft],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header row: Material + Calidad + Fecha
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: badgeBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: badgeBorder),
-                        ),
-                        child: Text(
-                          item.materialType.displayName.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: badgeText,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8F7F2),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'Calidad: ${item.quality.displayName}',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ),
-                      if (isCancelled)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFEF2F2),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'CANCELADO',
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.error,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  DateFormatter.formatDate(item.purchaseDate),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-              ],
+          const SizedBox(height: 10),
+          Text(
+            'Sin registros en "${_periodLabel()}"',
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF141E38),
             ),
-            const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Ajusta el filtro de período, categoría o material, o registra una nueva compra.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+          ),
+        ],
+      ),
+    );
+  }
 
-            // 2-Column Weight Box (PESO BRUTO | PESO NETO)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8F7F2),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: IntrinsicHeight(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        children: [
-                          const Text(
-                            'PESO BRUTO',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF64748B),
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${NumberFormatter.formatNumber(item.grossQuantity)} kg',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.brandDarkSurface,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const VerticalDivider(
-                      width: 1,
-                      thickness: 1,
-                      color: Color(0xFFE5E0D5),
-                    ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          const Text(
-                            'PESO NETO',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF64748B),
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${NumberFormatter.formatNumber(item.netQuantity)} kg',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF006E28),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+  Widget _buildDocumentCard(PurchaseTicketAggregate agg) {
+    final ticket = agg.ticket;
+    final dateLocal = _parseTicketDateLocal(ticket);
+    final totalPaidCents = ticket.totalPaidCents > 0
+        ? ticket.totalPaidCents
+        : ticket.totalPayableCents;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE5E0D5)),
+        boxShadow: const [AppShadows.soft],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Encabezado del documento (Folio, Fecha, Total Pagado, Eliminar/Cancelar)
+          Container(
+            padding: const EdgeInsets.only(bottom: 12),
+            decoration: const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Color(0xFFE5E0D5)),
               ),
             ),
-            const SizedBox(height: 12),
-
-            // Footer Row: Total pagado + Vendedor + Cancelar (auditoría sin borrado físico)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Total pagado',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                      Text(
-                        NumberFormatter.formatCurrency(item.totalCost),
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          color: isCancelled
-                              ? AppColors.brandMuted
-                              : AppColors.brandDarkSurface,
-                          decoration: isCancelled
-                              ? TextDecoration.lineThrough
-                              : TextDecoration.none,
-                        ),
-                      ),
-                      Text(
-                        '${NumberFormatter.formatCurrency(item.unitPrice)} / kg',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (item.supplierName != null &&
-                    item.supplierName!.trim().isNotEmpty) ...[
-                  Flexible(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 4, right: 8),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          const Icon(
-                            Icons.person_rounded,
-                            size: 15,
-                            color: Color(0xFF64748B),
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF141E38),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                             child: Text(
-                              item.supplierName!.trim(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              'Docto. #${ticket.folio}',
                               style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF64748B),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                                color: Colors.white,
                               ),
+                            ),
+                          ),
+                          Text(
+                            DateFormatter.formatDate(dateLocal),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: Color(0xFF64748B),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                ],
-                if (!isCancelled)
-                  Tooltip(
-                    message: 'Cancelar ticket (sin borrado físico)',
-                    child: InkWell(
-                      onTap: () => _markTicketCancelled(item),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8F7F2),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          Icons.cancel_outlined,
-                          size: 19,
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Total pagado',
+                        style: TextStyle(
+                          fontSize: 11,
                           color: Color(0xFF64748B),
                         ),
                       ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                NumberFormatter.formatCurrency(
+                                  totalPaidCents / 100.0,
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF141E38),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Text(
+                            'MXN',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (ticket.sellerName != null &&
+                          ticket.sellerName!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.person_outline_rounded,
+                              size: 14,
+                              color: Color(0xFF64748B),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                ticket.sellerName!.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () => _confirmCancelTicket(agg),
+                  borderRadius: BorderRadius.circular(10),
+                  child: const SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 20,
+                      color: Color(0xFF64748B),
                     ),
                   ),
+                ),
               ],
             ),
-          ],
-        ),
-      ),
-    );
-  }
+          ),
+          const SizedBox(height: 10),
 
-  Widget _buildDetailLine(String label, String value, {bool bold = false}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
-              color: bold ? AppColors.brandDarkSurface : AppColors.brandMuted,
+          // Sub-encabezado del detalle
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'DETALLE DE MATERIALES',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+                Text(
+                  'PRECIO NETO',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: bold ? 15 : 13,
-                fontWeight: FontWeight.w800,
-                color: AppColors.brandDarkSurface,
-              ),
+          const SizedBox(height: 6),
+
+          // Contenedor de renglones (`purchase_ticket_items`)
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8F7F2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              children: agg.items.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final item = entry.value;
+                final isFerrous = (item.classificationName ?? '')
+                        .toLowerCase()
+                        .contains('ferroso') &&
+                    !(item.classificationName ?? '')
+                        .toLowerCase()
+                        .contains('no ferroso');
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: idx == 0
+                      ? null
+                      : const BoxDecoration(
+                          border: Border(
+                            top: BorderSide(color: Color(0xFFE5E0D5)),
+                          ),
+                        ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isFerrous
+                              ? const Color(0xFF141E38).withValues(alpha: 0.1)
+                              : const Color(0xFFFFF4E0),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: isFerrous
+                                ? const Color(0xFF141E38)
+                                    .withValues(alpha: 0.2)
+                                : const Color(0xFFF4B23E)
+                                    .withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Text(
+                          NumberFormatter.formatWeight(
+                            item.netWeightGrams / 1000.0,
+                            'kg',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: isFerrous
+                                ? const Color(0xFF141E38)
+                                : const Color(0xFFB45309),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          item.materialName.isNotEmpty
+                              ? item.materialName
+                              : (item.materialCode ?? 'Material'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF141E38),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        NumberFormatter.formatCurrency(
+                          item.lineTotalCents / 100.0,
+                        ),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF006E28),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
             ),
           ),
         ],

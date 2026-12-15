@@ -2,16 +2,16 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
-import '../../../purchases/domain/entities/purchase_item.dart';
+import '../../../purchases/data/repositories/purchase_tickets_repository.dart';
 
 class RecentWeighingsSection extends StatelessWidget {
-  final List<PurchaseItem> purchases;
+  final List<RecentPurchaseItemRecord> items;
   final VoidCallback onViewHistory;
-  final void Function(PurchaseItem purchase)? onTapItem;
+  final void Function(RecentPurchaseItemRecord record)? onTapItem;
 
   const RecentWeighingsSection({
     super.key,
-    required this.purchases,
+    required this.items,
     required this.onViewHistory,
     this.onTapItem,
   });
@@ -57,46 +57,58 @@ class RecentWeighingsSection extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        if (purchases.isEmpty) ...[
-          // Si aún no hay tickets en SQLite, mostramos los dos registros de referencia del diseño
-          _buildWeighingRow(
-            sellerName: 'Don Pepe - Chatarra',
-            detailText: 'Cobre 1ra • 24.5 kg • Efectivo',
-            amountFormatted: '\$3,675.00',
-            timeLabel: '10:14 AM',
-            isAmberStyle: true,
-          ),
-          const SizedBox(height: 8),
-          _buildWeighingRow(
-            sellerName: 'Taller Mecánico El Sol',
-            detailText: 'Aluminio Bote • 62.0 kg • Efectivo',
-            amountFormatted: '\$2,170.00',
-            timeLabel: '09:48 AM',
-            isAmberStyle: false,
-          ),
-        ] else
-          ...purchases.take(5).toList().asMap().entries.map((entry) {
+        if (items.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+            decoration: BoxDecoration(
+              color: AppColors.surfacePure,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.borderWarm),
+            ),
+            child: const Text(
+              'Aún no hay pesajes registrados.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: AppColors.brandMuted,
+              ),
+            ),
+          )
+        else
+          ...items.take(20).toList().asMap().entries.map((entry) {
             final index = entry.key;
-            final item = entry.value;
+            final record = entry.value;
+            final item = record.item;
+            final ticket = record.ticket;
             final isAmberStyle = index % 2 == 0;
-            final paymentMethodLabel = (item.notes?.toUpperCase().contains('SPEI') == true ||
-                    item.notes?.toUpperCase().contains('TRANSFER') == true)
-                ? 'SPEI'
-                : 'Efectivo';
-            final totalCents = (item.totalCost * 100).round();
+
+            final materialName = item.materialName.isNotEmpty
+                ? item.materialName
+                : (item.materialCode ?? 'Material');
+            final quantityFormatted = NumberFormatter.formatWeight(
+              item.netWeightGrams / 1000.0,
+              'kg',
+            );
+            final pricePerKgFormatted = NumberFormatter.formatCurrency(
+              item.pricePerKgCents / 100.0,
+            );
+            final lineTotalFormatted = NumberFormatter.formatCurrency(
+              item.lineTotalCents / 100.0,
+            );
+            final parsedDate =
+                DateTime.tryParse(ticket.purchaseDate) ?? DateTime.now();
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: GestureDetector(
-                onTap: onTapItem != null ? () => onTapItem!(item) : null,
+                onTap: onTapItem != null ? () => onTapItem!(record) : null,
                 child: _buildWeighingRow(
-                  sellerName: item.supplierName?.isNotEmpty == true
-                      ? item.supplierName!
-                      : 'Vendedor Mostrador #${item.id ?? (index + 1)}',
-                  detailText:
-                      '${item.materialType.displayName} ${item.quality.displayName} • ${NumberFormatter.formatWeight(item.netQuantity, item.unit.symbol)} • $paymentMethodLabel',
-                  amountFormatted: NumberFormatter.formatCurrency(totalCents / 100.0),
-                  timeLabel: DateFormatter.formatTime12h(item.purchaseDate),
+                  materialName: materialName,
+                  detailText: '$quantityFormatted • $pricePerKgFormatted / kg',
+                  totalFormatted: lineTotalFormatted,
+                  timeLabel: DateFormatter.formatTime12h(parsedDate),
                   isAmberStyle: isAmberStyle,
                 ),
               ),
@@ -107,9 +119,9 @@ class RecentWeighingsSection extends StatelessWidget {
   }
 
   Widget _buildWeighingRow({
-    required String sellerName,
+    required String materialName,
     required String detailText,
-    required String amountFormatted,
+    required String totalFormatted,
     required String timeLabel,
     required bool isAmberStyle,
   }) {
@@ -129,7 +141,7 @@ class RecentWeighingsSection extends StatelessWidget {
             decoration: BoxDecoration(
               color: isAmberStyle
                   ? AppColors.brandYellowLight // #FEF1D8
-                  : const Color(0xFFEFF6FF),   // bg-blue-50
+                  : const Color(0xFFEFF6FF), // bg-blue-50
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
@@ -148,11 +160,11 @@ class RecentWeighingsSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  sellerName,
+                  materialName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.brandDarkSurface,
                   ),
@@ -164,7 +176,7 @@ class RecentWeighingsSection extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.brandMuted,
                   ),
                 ),
@@ -179,9 +191,9 @@ class RecentWeighingsSection extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerRight,
                 child: Text(
-                  amountFormatted,
+                  totalFormatted,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.brandDarkSurface,
                   ),
