@@ -57,6 +57,8 @@ class PriceListStep1Modal extends StatefulWidget {
   final String initialDescription;
   final bool initialIsDefault;
   final Map<String, int>? existingPricesCents;
+  final Map<String, int>? defaultBasePricesCents;
+  final int? previewReferenceCents;
   final List<PriceListSourceOption> availableSources;
   final Future<void> Function(PriceListStep1Result result) onComplete;
 
@@ -68,6 +70,8 @@ class PriceListStep1Modal extends StatefulWidget {
     required this.initialDescription,
     required this.initialIsDefault,
     this.existingPricesCents,
+    this.defaultBasePricesCents,
+    this.previewReferenceCents,
     required this.availableSources,
     required this.onComplete,
   });
@@ -80,6 +84,8 @@ class PriceListStep1Modal extends StatefulWidget {
     required String initialDescription,
     required bool initialIsDefault,
     Map<String, int>? existingPricesCents,
+    Map<String, int>? defaultBasePricesCents,
+    int? previewReferenceCents,
     required List<PriceListSourceOption> availableSources,
     required Future<void> Function(PriceListStep1Result result) onComplete,
   }) {
@@ -96,6 +102,8 @@ class PriceListStep1Modal extends StatefulWidget {
         initialDescription: initialDescription,
         initialIsDefault: initialIsDefault,
         existingPricesCents: existingPricesCents,
+        defaultBasePricesCents: defaultBasePricesCents,
+        previewReferenceCents: previewReferenceCents,
         availableSources: availableSources,
         onComplete: onComplete,
       ),
@@ -107,12 +115,6 @@ class PriceListStep1Modal extends StatefulWidget {
 }
 
 class _PriceListStep1ModalState extends State<PriceListStep1Modal> {
-  static const Map<String, int> _blankBasePricesCents = {
-    'cobre': 15000,
-    'bronce': 9000,
-    'aluminio': 3000,
-    'acero': 600,
-  };
 
   static const List<String> _profiles = [
     'Público General / Mostrador',
@@ -183,7 +185,9 @@ class _PriceListStep1ModalState extends State<PriceListStep1Modal> {
       return Map<String, int>.from(widget.existingPricesCents!);
     }
     if (!_useCloneMethod || _selectedSource == null) {
-      return Map<String, int>.from(_blankBasePricesCents);
+      return Map<String, int>.from(
+        widget.defaultBasePricesCents ?? const {},
+      );
     }
     final factor = 1.0 + (_globalAdjustPct / 100.0);
     return _selectedSource!.pricesPerKgCents.map((key, cents) {
@@ -272,7 +276,9 @@ class _PriceListStep1ModalState extends State<PriceListStep1Modal> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final maxHeight = MediaQuery.of(context).size.height * 0.92;
     final computedPrices = _computePricesCents();
-    final previewCopperCents = computedPrices['cobre'] ?? 15000;
+    final previewCopperCents = widget.previewReferenceCents ??
+        computedPrices.values.firstOrNull ??
+        0;
     final pctSign = _globalAdjustPct > 0 ? '+' : '';
     final pctLabel = '$pctSign${_globalAdjustPct.toStringAsFixed(1)}% s/Base';
 
@@ -409,6 +415,30 @@ class _PriceListStep1ModalState extends State<PriceListStep1Modal> {
                 ),
               ),
 
+              if (_validationError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.errorBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.error.withValues(alpha: 0.30),
+                      ),
+                    ),
+                    child: Text(
+                      _validationError!,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
+                ),
+
               // ── Scrollable Form Body ──────────────────────────────────────
               Flexible(
                 child: SingleChildScrollView(
@@ -416,28 +446,6 @@ class _PriceListStep1ModalState extends State<PriceListStep1Modal> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_validationError != null) ...[
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.errorBg,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: AppColors.error.withValues(alpha: 0.30),
-                            ),
-                          ),
-                          child: Text(
-                            _validationError!,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.error,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                      ],
 
                       // ── Sección 1: Método de Creación (Paso 1 de 3) ───────
                       if (!widget.isEdit) ...[

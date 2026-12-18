@@ -34,6 +34,7 @@ class PriceListStep3Modal extends StatefulWidget {
   final String listName;
   final String description;
   final bool initialSetAsDefault;
+  final List<ReviewMaterialMeta> materials;
   final Map<String, int> basePricesCents;
   final Map<String, int> calibratedPricesCents;
   final Map<String, int> calibratedSalePricesCents;
@@ -45,6 +46,7 @@ class PriceListStep3Modal extends StatefulWidget {
     required this.listName,
     required this.description,
     required this.initialSetAsDefault,
+    this.materials = const [],
     required this.basePricesCents,
     required this.calibratedPricesCents,
     this.calibratedSalePricesCents = const {},
@@ -57,6 +59,7 @@ class PriceListStep3Modal extends StatefulWidget {
     required String listName,
     required String description,
     required bool initialSetAsDefault,
+    List<ReviewMaterialMeta> materials = const [],
     required Map<String, int> basePricesCents,
     required Map<String, int> calibratedPricesCents,
     Map<String, int> calibratedSalePricesCents = const {},
@@ -73,6 +76,7 @@ class PriceListStep3Modal extends StatefulWidget {
         listName: listName,
         description: description,
         initialSetAsDefault: initialSetAsDefault,
+        materials: materials,
         basePricesCents: basePricesCents,
         calibratedPricesCents: calibratedPricesCents,
         calibratedSalePricesCents: calibratedSalePricesCents,
@@ -86,36 +90,7 @@ class PriceListStep3Modal extends StatefulWidget {
 }
 
 class _PriceListStep3ModalState extends State<PriceListStep3Modal> {
-  static const List<_ReviewMaterialMeta> _materials = [
-    _ReviewMaterialMeta(
-      key: 'cobre',
-      badge: 'Cu-1',
-      name: 'Cobre 1ra Brillante',
-      badgeBg: Color(0xFFFFE7BE),
-      badgeFg: Color(0xFF684600),
-    ),
-    _ReviewMaterialMeta(
-      key: 'bronce',
-      badge: 'Br-1',
-      name: 'Bronce Limpio',
-      badgeBg: Color(0xFFFDE6B8),
-      badgeFg: Color(0xFF684600),
-    ),
-    _ReviewMaterialMeta(
-      key: 'aluminio',
-      badge: 'Al-1',
-      name: 'Aluminio Perfil',
-      badgeBg: Color(0xFFDAE2FF),
-      badgeFg: Color(0xFF38466B),
-    ),
-    _ReviewMaterialMeta(
-      key: 'acero',
-      badge: 'Fe-1',
-      name: 'Acero Estructural',
-      badgeBg: Color(0xFFE2E8F0),
-      badgeFg: Color(0xFF141E38),
-    ),
-  ];
+  List<ReviewMaterialMeta> get _materials => widget.materials;
 
   late bool _setAsDefault;
   late Map<String, TextEditingController> _salePriceCtrls;
@@ -1217,14 +1192,14 @@ class _PriceListStep3ModalState extends State<PriceListStep3Modal> {
   }
 }
 
-class _ReviewMaterialMeta {
+class ReviewMaterialMeta {
   final String key;
   final String badge;
   final String name;
   final Color badgeBg;
   final Color badgeFg;
 
-  const _ReviewMaterialMeta({
+  const ReviewMaterialMeta({
     required this.key,
     required this.badge,
     required this.name,

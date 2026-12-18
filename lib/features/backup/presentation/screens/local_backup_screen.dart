@@ -379,66 +379,14 @@ class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
   }
 
   Future<void> _openImportFromPathDialog() async {
-    final pathController = TextEditingController(
-      text: _history.isNotEmpty ? _history.first.filePath : _backupsDirPath,
-    );
+    final initialPath =
+        _history.isNotEmpty ? _history.first.filePath : _backupsDirPath;
     final chosenPath = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surfacePure,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text(
-          'Importar Respaldo Local (.sqlite / .db)',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-            color: AppColors.brandDarkSurface,
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Ingresa la ruta local del archivo de respaldo para validar su integridad y restaurarlo:',
-              style: TextStyle(fontSize: 12, color: AppColors.brandMuted),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: pathController,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: const Color(0xFFFFFBF3),
-                hintText: '/.../backups/matapp_backup.sqlite',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFFDE68A)),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brandDarkSurface,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () =>
-                Navigator.of(ctx).pop(pathController.text.trim()),
-            child: const Text('Validar y Restaurar'),
-          ),
-        ],
-      ),
+      builder: (_) => _ImportBackupPathDialog(initialPath: initialPath),
     );
-    pathController.dispose();
 
-    if (chosenPath == null || chosenPath.isEmpty) return;
+    if (chosenPath == null || chosenPath.isEmpty || !mounted) return;
     await _restoreFromFilePath(chosenPath, p.basename(chosenPath));
   }
 
@@ -1386,6 +1334,86 @@ class _LocalBackupScreenState extends ConsumerState<LocalBackupScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ImportBackupPathDialog extends StatefulWidget {
+  final String initialPath;
+
+  const _ImportBackupPathDialog({required this.initialPath});
+
+  @override
+  State<_ImportBackupPathDialog> createState() =>
+      _ImportBackupPathDialogState();
+}
+
+class _ImportBackupPathDialogState extends State<_ImportBackupPathDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialPath);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surfacePure,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      title: const Text(
+        'Importar Respaldo Local (.sqlite / .db)',
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w800,
+          color: AppColors.brandDarkSurface,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Ingresa la ruta local del archivo de respaldo para validar su integridad y restaurarlo:',
+            style: TextStyle(fontSize: 12, color: AppColors.brandMuted),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _controller,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: const Color(0xFFFFFBF3),
+              hintText: '/.../backups/matapp_backup.sqlite',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Color(0xFFFDE68A)),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.brandDarkSurface,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('Validar y Restaurar'),
+        ),
+      ],
     );
   }
 }

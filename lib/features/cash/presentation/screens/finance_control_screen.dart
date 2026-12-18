@@ -134,80 +134,16 @@ class _FinanceControlScreenState extends ConsumerState<FinanceControlScreen> {
   }
 
   Future<void> _openOpeningBalanceDialog() async {
-    final controller = TextEditingController(
-      text: (_openingBalanceCents / 100.0).toStringAsFixed(2),
-    );
     final newCents = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surfacePure,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text(
-          'Fondo Inicial de Caja Única',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-            color: AppColors.brandDarkSurface,
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Captura el saldo de apertura de la caja única (MXN exacto a 2 decimales):',
-              style: TextStyle(fontSize: 12, color: AppColors.brandMuted),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: controller,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                color: AppColors.brandDarkSurface,
-              ),
-              decoration: InputDecoration(
-                prefixText: '\$ ',
-                filled: true,
-                fillColor: const Color(0xFFFFFBF3),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: Color(0xFFFDE68A)),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brandDarkSurface,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              final parsed = double.tryParse(
-                    controller.text.trim().replaceAll(',', '.'),
-                  ) ??
-                  -1;
-              if (parsed >= 0) {
-                Navigator.of(ctx).pop((parsed * 100).round());
-              }
-            },
-            child: const Text('Guardar Fondo'),
-          ),
-        ],
+      builder: (_) => _OpeningBalanceDialog(
+        initialBalanceCents: _openingBalanceCents,
       ),
     );
-    controller.dispose();
 
-    if (newCents == null) return;
+    if (newCents == null || !mounted) return;
     await _saveOpeningBalance(newCents);
+    if (!mounted) return;
     _showToast(
       'Fondo inicial actualizado a ${NumberFormatter.formatCurrency(newCents / 100.0)}',
     );
@@ -1620,5 +1556,105 @@ class _FinanceControlScreenState extends ConsumerState<FinanceControlScreen> {
       return '\$${(mxn / 1000).toStringAsFixed(1)}k';
     }
     return NumberFormatter.formatCurrency(mxn);
+  }
+}
+
+class _OpeningBalanceDialog extends StatefulWidget {
+  final int initialBalanceCents;
+
+  const _OpeningBalanceDialog({
+    required this.initialBalanceCents,
+  });
+
+  @override
+  State<_OpeningBalanceDialog> createState() => _OpeningBalanceDialogState();
+}
+
+class _OpeningBalanceDialogState extends State<_OpeningBalanceDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: (widget.initialBalanceCents / 100.0).toStringAsFixed(2),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final raw = _controller.text.trim().replaceAll('\$', '').replaceAll(' ', '');
+    final normalized =
+        raw.contains('.') ? raw.replaceAll(',', '') : raw.replaceAll(',', '.');
+    final parsed = double.tryParse(normalized) ?? -1;
+    if (parsed >= 0) {
+      Navigator.of(context).pop((parsed * 100).round());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surfacePure,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      title: const Text(
+        'Fondo Inicial de Caja Única',
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w800,
+          color: AppColors.brandDarkSurface,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Captura el saldo de apertura de la caja única (MXN exacto a 2 decimales):',
+            style: TextStyle(fontSize: 12, color: AppColors.brandMuted),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _controller,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            onSubmitted: (_) => _submit(),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: AppColors.brandDarkSurface,
+            ),
+            decoration: InputDecoration(
+              prefixText: '\$ ',
+              filled: true,
+              fillColor: const Color(0xFFFFFBF3),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Color(0xFFFDE68A)),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.brandDarkSurface,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _submit,
+          child: const Text('Guardar Fondo'),
+        ),
+      ],
+    );
   }
 }

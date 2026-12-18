@@ -33,6 +33,7 @@ class PriceListStep2Result {
 class PriceListStep2Modal extends StatefulWidget {
   final String folio;
   final String listName;
+  final List<CalibrationMaterialMeta> materials;
   final Map<String, int> basePricesCents;
   final Map<String, int> initialPricesCents;
   final Map<String, int> initialSalePricesCents;
@@ -42,6 +43,7 @@ class PriceListStep2Modal extends StatefulWidget {
     super.key,
     required this.folio,
     required this.listName,
+    this.materials = const [],
     required this.basePricesCents,
     required this.initialPricesCents,
     this.initialSalePricesCents = const {},
@@ -52,6 +54,7 @@ class PriceListStep2Modal extends StatefulWidget {
     BuildContext context, {
     required String folio,
     required String listName,
+    List<CalibrationMaterialMeta> materials = const [],
     required Map<String, int> basePricesCents,
     required Map<String, int> initialPricesCents,
     Map<String, int> initialSalePricesCents = const {},
@@ -66,6 +69,7 @@ class PriceListStep2Modal extends StatefulWidget {
       builder: (_) => PriceListStep2Modal(
         folio: folio,
         listName: listName,
+        materials: materials,
         basePricesCents: basePricesCents,
         initialPricesCents: initialPricesCents,
         initialSalePricesCents: initialSalePricesCents,
@@ -79,52 +83,7 @@ class PriceListStep2Modal extends StatefulWidget {
 }
 
 class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
-  static const List<_CalibrationMaterialMeta> _catalogMaterials = [
-    _CalibrationMaterialMeta(
-      key: 'cobre',
-      symbol: 'Cu',
-      code: '#CU-01',
-      name: 'Cobre 1ra Brillante / Limpio',
-      category: 'Metales Rojos',
-      filterKey: 'cobre',
-      defaultShrinkagePct: 1.2,
-      symbolBg: Color(0xFFFFDDAE),
-      symbolFg: Color(0xFF281800),
-    ),
-    _CalibrationMaterialMeta(
-      key: 'bronce',
-      symbol: 'Br',
-      code: '#BR-01',
-      name: 'Bronce Limpio (Pieza / Viruta)',
-      category: 'Aleaciones',
-      filterKey: 'bronce',
-      defaultShrinkagePct: 1.8,
-      symbolBg: Color(0xFFFDE6B8),
-      symbolFg: Color(0xFF684600),
-    ),
-    _CalibrationMaterialMeta(
-      key: 'aluminio',
-      symbol: 'Al',
-      code: '#AL-01',
-      name: 'Aluminio Perfil / Grueso',
-      category: 'Metales Ligeros',
-      filterKey: 'aluminio',
-      defaultShrinkagePct: 2.0,
-      symbolBg: Color(0xFFDAE2FF),
-      symbolFg: Color(0xFF0A1A3D),
-    ),
-    _CalibrationMaterialMeta(
-      key: 'acero',
-      symbol: 'Fe',
-      code: '#FE-01',
-      name: 'Acero Estructural / Chatarra',
-      category: 'Ferrosos',
-      filterKey: 'acero',
-      defaultShrinkagePct: 4.5,
-      symbolBg: Color(0xFFE2E8F0),
-      symbolFg: Color(0xFF141E38),
-    ),
-  ];
+  List<CalibrationMaterialMeta> get _catalogMaterials => widget.materials;
 
   final TextEditingController _searchCtrl = TextEditingController();
   late Map<String, TextEditingController> _priceCtrls;
@@ -1070,7 +1029,7 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
     );
   }
 
-  Widget _buildMaterialCalibrationCard(_CalibrationMaterialMeta mat) {
+  Widget _buildMaterialCalibrationCard(CalibrationMaterialMeta mat) {
     final baseCents = widget.basePricesCents[mat.key] ?? 1000;
     final currCents = _currentPricesCents[mat.key] ?? baseCents;
     final diffCents = currCents - baseCents;
@@ -1480,7 +1439,7 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
   }
 }
 
-class _CalibrationMaterialMeta {
+class CalibrationMaterialMeta {
   final String key;
   final String symbol;
   final String code;
@@ -1491,7 +1450,7 @@ class _CalibrationMaterialMeta {
   final Color symbolBg;
   final Color symbolFg;
 
-  const _CalibrationMaterialMeta({
+  const CalibrationMaterialMeta({
     required this.key,
     required this.symbol,
     required this.code,

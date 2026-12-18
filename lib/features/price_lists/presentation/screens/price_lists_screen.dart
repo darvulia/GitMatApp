@@ -99,20 +99,14 @@ class PriceListsScreen extends ConsumerStatefulWidget {
 }
 
 class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
-  static const Map<String, String> _materialLabels = {
-    'cobre': 'Cobre de 1ra (Limpio)',
-    'bronce': 'Bronce Pieza / Viruta',
-    'aluminio': 'Aluminio Perfil / Grueso',
-    'acero': 'Acero Estructural / Chatarra',
-  };
-
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedFilter = 'all'; // all, active, archived
   List<_PriceListRecord> _lists = const [];
-  final Map<String, String> _uuidByLegacyKey = {};
-  final Map<String, String> _legacyKeyByUuid = {};
-  final Map<String, int> _salePricesByLegacyKey = {};
+  List<CatalogMaterial> _catalogMaterials = const [];
+  Map<String, String> _classificationNameById = const {};
+  final Map<String, int> _defaultPurchasePricesByMaterialId = {};
+  final Map<String, int> _salePricesByMaterialId = {};
 
   String? _toastMessage;
   bool _toastIsError = false;
@@ -133,39 +127,26 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
 
   Future<void> _loadPriceLists() async {
     final repo = ref.read(mvpRepositoryProvider);
+    final db = ref.read(databaseProvider);
     final catalogMats = await repo.getCatalogMaterials();
-    _uuidByLegacyKey.clear();
-    _legacyKeyByUuid.clear();
-    _salePricesByLegacyKey.clear();
+    final classifications = await repo.getMaterialClassifications();
+    final legacyMats = await db.select(db.materialsTable).get();
+
+    final legacyPriceByName = <String, int>{
+      for (final lm in legacyMats)
+        lm.name.trim().toLowerCase(): (lm.defaultPricePerUnit * 100).round(),
+    };
+
+    _defaultPurchasePricesByMaterialId.clear();
+    _salePricesByMaterialId.clear();
     for (final m in catalogMats) {
-      final code = (m.code ?? '').toUpperCase();
-      final name = m.name.toLowerCase();
-      if (code == 'CU-01' || (name.contains('cobre') && !_uuidByLegacyKey.containsKey('cobre'))) {
-        _uuidByLegacyKey['cobre'] = m.id;
-        _legacyKeyByUuid[m.id] = 'cobre';
-        _salePricesByLegacyKey['cobre'] = m.salePricePerKgCents;
-      } else if (code == 'BZ-01' || (name.contains('bronce') && !_uuidByLegacyKey.containsKey('bronce'))) {
-        _uuidByLegacyKey['bronce'] = m.id;
-        _legacyKeyByUuid[m.id] = 'bronce';
-        _salePricesByLegacyKey['bronce'] = m.salePricePerKgCents;
-      } else if (code == 'AL-01' || (name.contains('aluminio') && !_uuidByLegacyKey.containsKey('aluminio'))) {
-        _uuidByLegacyKey['aluminio'] = m.id;
-        _legacyKeyByUuid[m.id] = 'aluminio';
-        _salePricesByLegacyKey['aluminio'] = m.salePricePerKgCents;
-      } else if (code == 'FE-01' || (name.contains('acero') && !_uuidByLegacyKey.containsKey('acero'))) {
-        _uuidByLegacyKey['acero'] = m.id;
-        _legacyKeyByUuid[m.id] = 'acero';
-        _salePricesByLegacyKey['acero'] = m.salePricePerKgCents;
-      }
+      final legacyCents = legacyPriceByName[m.name.trim().toLowerCase()] ?? 0;
+      _defaultPurchasePricesByMaterialId[m.id] = legacyCents;
+      _salePricesByMaterialId[m.id] = m.salePricePerKgCents;
     }
 
     final aggregates = await repo.getPriceLists();
     var parsed = aggregates.map((agg) {
-      final uiPrices = <String, int>{};
-      for (final entry in agg.pricesPerKgCents.entries) {
-        final mappedKey = _legacyKeyByUuid[entry.key] ?? entry.key;
-        uiPrices[mappedKey] = entry.value;
-      }
       return _PriceListRecord(
         id: agg.list.id,
         folio: agg.list.folio,
@@ -174,7 +155,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
         clonedFromFolio: agg.clonedFromFolio,
         isDefault: agg.list.isDefault,
         isActive: agg.list.isActive,
-        pricesPerKgCents: uiPrices,
+        pricesPerKgCents: Map<String, int>.from(agg.pricesPerKgCents),
         createdAt: DateTime.tryParse(agg.list.createdAt) ?? DateTime.now(),
         updatedAt: DateTime.tryParse(agg.list.updatedAt) ?? DateTime.now(),
       );
@@ -196,7 +177,112 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
     }
 
     if (!mounted) return;
-    setState(() => _lists = parsed);
+    setState(() {
+      _catalogMaterials = catalogMats;
+      _classificationNameById = {for (final c in classifications) c.id: c.name};
+      _lists = parsed;
+    });
+  }
+
+  ({String symbol, String filterKey, Color bg, Color fg}) _resolveMaterialStyle(
+    CatalogMaterial m,
+  ) {
+    final name = m.name.toLowerCase();
+    final icon = (m.iconName ?? '').toLowerCase();
+    if (icon == 'bolt' || name.contains('cobre')) {
+      return (
+        symbol: 'Cu',
+        filterKey: 'cobre',
+        bg: const Color(0xFFFFDDAE),
+        fg: const Color(0xFF281800),
+      );
+    }
+    if (icon == 'hexagon' || name.contains('bronce')) {
+      return (
+        symbol: 'Br',
+        filterKey: 'bronce',
+        bg: const Color(0xFFFDE6B8),
+        fg: const Color(0xFF684600),
+      );
+    }
+    if (icon == 'view_in_ar' || name.contains('aluminio') || name.contains('perfil')) {
+      return (
+        symbol: 'Al',
+        filterKey: 'aluminio',
+        bg: const Color(0xFFDAE2FF),
+        fg: const Color(0xFF0A1A3D),
+      );
+    }
+    if (icon == 'precision_manufacturing' || name.contains('acero') || name.contains('hierro')) {
+      return (
+        symbol: 'Fe',
+        filterKey: 'acero',
+        bg: const Color(0xFFE2E8F0),
+        fg: const Color(0xFF141E38),
+      );
+    }
+    final clean = m.name.trim();
+    final sym = clean.length >= 2
+        ? '${clean[0].toUpperCase()}${clean[1].toLowerCase()}'
+        : (clean.isEmpty ? 'MT' : clean.toUpperCase());
+    return (
+      symbol: sym,
+      filterKey: 'all',
+      bg: const Color(0xFFFEF3C7),
+      fg: const Color(0xFF7F5600),
+    );
+  }
+
+  List<CalibrationMaterialMeta> _buildCalibrationMaterials() {
+    return _catalogMaterials.map((m) {
+      final style = _resolveMaterialStyle(m);
+      final code = (m.code ?? '').trim();
+      return CalibrationMaterialMeta(
+        key: m.id,
+        symbol: style.symbol,
+        code: code.isNotEmpty ? '#$code' : '#MAT',
+        name: m.name,
+        category: _classificationNameById[m.classificationId] ?? 'No Ferrosos',
+        filterKey: style.filterKey,
+        defaultShrinkagePct: m.defaultShrinkagePct,
+        symbolBg: style.bg,
+        symbolFg: style.fg,
+      );
+    }).toList();
+  }
+
+  List<ReviewMaterialMeta> _buildReviewMaterials() {
+    return _catalogMaterials.map((m) {
+      final style = _resolveMaterialStyle(m);
+      final code = (m.code ?? '').trim();
+      return ReviewMaterialMeta(
+        key: m.id,
+        badge: code.isNotEmpty ? code : style.symbol,
+        name: m.name,
+        badgeBg: style.bg,
+        badgeFg: style.fg,
+      );
+    }).toList();
+  }
+
+  int? _copperReferenceCents(Map<String, int> prices) {
+    for (final m in _catalogMaterials) {
+      final code = (m.code ?? '').toUpperCase();
+      final name = m.name.toLowerCase();
+      if (code.startsWith('CU') || name.contains('cobre')) {
+        final cents = prices[m.id];
+        if (cents != null) return cents;
+      }
+    }
+    return prices.values.firstOrNull;
+  }
+
+  Map<String, int> _mergedPricesWithCatalogDefaults(Map<String, int>? existing) {
+    final merged = Map<String, int>.from(_defaultPurchasePricesByMaterialId);
+    if (existing != null) {
+      merged.addAll(existing);
+    }
+    return merged;
   }
 
   Future<void> _persistPriceLists(
@@ -209,9 +295,8 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
     for (final l in updated) {
       final dbPrices = <String, int>{};
       for (final entry in l.pricesPerKgCents.entries) {
-        final resolvedId = _uuidByLegacyKey[entry.key] ?? entry.key;
-        if (UuidGenerator.isValid(resolvedId)) {
-          dbPrices[resolvedId] = entry.value;
+        if (UuidGenerator.isValid(entry.key)) {
+          dbPrices[entry.key] = entry.value;
         }
       }
       await repo.savePriceList(
@@ -600,7 +685,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
                                 clonedFromFolio: list.clonedFromFolio,
                                 itemsCount: list.pricesPerKgCents.length,
                                 copperPriceCents:
-                                    list.pricesPerKgCents['cobre'],
+                                    _copperReferenceCents(list.pricesPerKgCents),
                                 isDefault: list.isDefault,
                                 isActive: list.isActive,
                                 onViewMaterials: () =>
@@ -759,7 +844,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
 
   // ── Hero Card de Lista Activa Predeterminada (#141E38) ─────────────────────
   Widget _buildDefaultHeroCard(_PriceListRecord list) {
-    final copperCents = list.pricesPerKgCents['cobre'] ?? 15000;
+    final copperCents = _copperReferenceCents(list.pricesPerKgCents) ?? 0;
 
     return Container(
       decoration: BoxDecoration(
@@ -1148,7 +1233,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
     final now = DateTime.now();
     final newFolio = _nextFolio();
     final cloned = _PriceListRecord(
-      id: 'pl-${now.millisecondsSinceEpoch}',
+      id: UuidGenerator.v4(),
       folio: newFolio,
       name: '${source.name} (Copia)',
       description: 'Clonada de ${source.folio} • Independiente',
@@ -1213,6 +1298,11 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
         )
         .toList();
 
+    final mergedExistingPrices =
+        isEdit ? _mergedPricesWithCatalogDefaults(existing.pricesPerKgCents) : null;
+    final defaultBasePrices =
+        Map<String, int>.from(_defaultPurchasePricesByMaterialId);
+
     PriceListStep1Modal.show(
       context,
       isEdit: isEdit,
@@ -1220,7 +1310,12 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
       initialName: existing?.name ?? '',
       initialDescription: existing?.description ?? '',
       initialIsDefault: existing?.isDefault ?? false,
-      existingPricesCents: existing?.pricesPerKgCents,
+      existingPricesCents: mergedExistingPrices,
+      defaultBasePricesCents: defaultBasePrices,
+      previewReferenceCents: _copperReferenceCents(
+            mergedExistingPrices ?? defaultBasePrices,
+          ) ??
+          0,
       availableSources: sources,
       onComplete: (result) async {
         final now = DateTime.now();
@@ -1242,7 +1337,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
           }).toList();
         } else {
           savedList = _PriceListRecord(
-            id: 'pl-${now.millisecondsSinceEpoch}',
+            id: UuidGenerator.v4(),
             folio: result.folio,
             name: result.name,
             description: result.description,
@@ -1281,13 +1376,9 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
                   .where((l) => l.folio == result.clonedFromFolio)
                   .firstOrNull
               : existing;
-          final basePrices = baseSource?.pricesPerKgCents ??
-              const {
-                'cobre': 15000,
-                'bronce': 9000,
-                'aluminio': 3000,
-                'acero': 600,
-              };
+          final basePrices = _mergedPricesWithCatalogDefaults(
+            baseSource?.pricesPerKgCents,
+          );
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
               _openStep2Modal(
@@ -1308,7 +1399,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
     final nowIso = DateTime.now().toIso8601String();
     await db.transaction(() async {
       for (final entry in salePricesByKey.entries) {
-        final uuid = _uuidByLegacyKey[entry.key] ?? entry.key;
+        final uuid = entry.key;
         if (!UuidGenerator.isValid(uuid)) continue;
         await (db.update(db.catalogMaterials)..where((t) => t.id.equals(uuid)))
             .write(
@@ -1317,7 +1408,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
             updatedAt: Value(nowIso),
           ),
         );
-        _salePricesByLegacyKey[entry.key] = entry.value;
+        _salePricesByMaterialId[uuid] = entry.value;
       }
     });
   }
@@ -1332,9 +1423,10 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
       context,
       folio: list.folio,
       listName: list.name,
+      materials: _buildCalibrationMaterials(),
       basePricesCents: basePricesCents,
-      initialPricesCents: list.pricesPerKgCents,
-      initialSalePricesCents: Map<String, int>.from(_salePricesByLegacyKey),
+      initialPricesCents: _mergedPricesWithCatalogDefaults(list.pricesPerKgCents),
+      initialSalePricesCents: Map<String, int>.from(_salePricesByMaterialId),
       onComplete: (step2Result) async {
         await _persistSalePrices(step2Result.calibratedSalePricesCents);
         final now = DateTime.now();
@@ -1401,9 +1493,10 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
       listName: list.name,
       description: list.description,
       initialSetAsDefault: list.isDefault,
+      materials: _buildReviewMaterials(),
       basePricesCents: basePricesCents,
       calibratedPricesCents: list.pricesPerKgCents,
-      calibratedSalePricesCents: Map<String, int>.from(_salePricesByLegacyKey),
+      calibratedSalePricesCents: Map<String, int>.from(_salePricesByMaterialId),
       onComplete: (step3Result) async {
         await _persistSalePrices(step3Result.calibratedSalePricesCents);
         if (step3Result.action == PriceListStep3Action.backToStep2 && mounted) {
@@ -1530,44 +1623,66 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              ..._materialLabels.entries.map((entry) {
-                final cents = list.pricesPerKgCents[entry.key] ?? 0;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+              if (_catalogMaterials.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'No hay materiales activos registrados en el catálogo.',
+                    style: TextStyle(fontSize: 12.5, color: AppColors.brandMuted),
                   ),
-                  decoration: BoxDecoration(
-                    color: AppColors.scaffoldBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.borderWarm),
+                )
+              else
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.55,
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          entry.value,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.brandDarkSurface,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: _catalogMaterials.map((mat) {
+                        final cents = list.pricesPerKgCents[mat.id] ?? 0;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
                           ),
-                        ),
-                      ),
-                      Text(
-                        '${NumberFormatter.formatCurrency(cents / 100.0)} / kg',
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.brandYellowDeep,
-                        ),
-                      ),
-                    ],
+                          decoration: BoxDecoration(
+                            color: AppColors.scaffoldBackground,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.borderWarm),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  mat.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.brandDarkSurface,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${NumberFormatter.formatCurrency(cents / 100.0)} / kg',
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.brandYellowDeep,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
                   ),
-                );
-              }),
+                ),
             ],
           ),
         );

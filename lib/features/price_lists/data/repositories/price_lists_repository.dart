@@ -73,10 +73,18 @@ class PriceListsRepository {
             );
       }
 
-      final listId = UuidGenerator.isValid(id) ? id : UuidGenerator.v4();
-      final existing =
+      var listId = UuidGenerator.isValid(id) ? id : UuidGenerator.v4();
+      var existing =
           await (db.select(db.priceLists)..where((t) => t.id.equals(listId)))
               .getSingleOrNull();
+      if (existing == null) {
+        existing = await (db.select(db.priceLists)
+              ..where((t) => t.folio.equals(folio)))
+            .getSingleOrNull();
+        if (existing != null) {
+          listId = existing.id;
+        }
+      }
       if (existing == null) {
         await db.into(db.priceLists).insert(
               PriceListsCompanion.insert(

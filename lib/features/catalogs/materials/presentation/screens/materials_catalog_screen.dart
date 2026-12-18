@@ -139,10 +139,6 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
     required double pricePerKg,
     required bool isActive,
   }) async {
-    final updated = Map<int, _MaterialExtraMeta>.from(_extraMetaMap);
-    updated[materialId] = meta;
-    setState(() => _extraMetaMap = updated);
-
     final db = ref.read(databaseProvider);
     final catalogsRepo = ref.read(catalogsRepositoryProvider);
     final legacy = await (db.select(db.materialsTable)
@@ -194,6 +190,11 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
       salePricePerKgCents: meta.salePricePerKgCents,
     );
     _catalogUuidByLegacyId[materialId] = savedUuid;
+    if (mounted) {
+      final updated = Map<int, _MaterialExtraMeta>.from(_extraMetaMap);
+      updated[materialId] = meta;
+      setState(() => _extraMetaMap = updated);
+    }
   }
 
   _MaterialExtraMeta _resolveMeta(MaterialsTableData mat) {
@@ -882,15 +883,39 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
     );
   }
 
+  Future<String> _generateNextUniqueSku(AppDatabase db) async {
+    final rows = await db.select(db.catalogMaterials).get();
+    final usedCodes = <String>{
+      for (final r in rows)
+        if (r.code != null && r.code!.trim().isNotEmpty)
+          r.code!.trim().toUpperCase(),
+      for (final m in _extraMetaMap.values)
+        if (m.code.trim().isNotEmpty) m.code.trim().toUpperCase(),
+    };
+    var seq = 1;
+    while (true) {
+      final candidate = 'MAT-${seq.toString().padLeft(3, '0')}';
+      if (!usedCodes.contains(candidate)) return candidate;
+      seq++;
+    }
+  }
+
   // ── Modal Bottom Sheet: Alta / Edición de Material (Kinetic Amber MVP) ────
-  void _openMaterialFormModal(BuildContext context, {MaterialsTableData? existing}) {
+  Future<void> _openMaterialFormModal(
+    BuildContext context, {
+    MaterialsTableData? existing,
+  }) async {
+    final db = ref.read(databaseProvider);
     final isEdit = existing != null;
     final meta = isEdit ? _resolveMeta(existing) : null;
+    final suggestedNewCode = await _generateNextUniqueSku(db);
+    if (!context.mounted) return;
 
     MaterialFormModal.show(
       context,
       isEdit: isEdit,
-      initialCode: meta?.code ?? 'MAT-NEW-${(DateTime.now().millisecond % 89) + 10}',
+      initialCode: meta?.code ?? suggestedNewCode,
+      suggestedNewCode: suggestedNewCode,
       initialName: existing?.name ?? '',
       initialDescription: meta?.description ?? '',
       initialMaterialType: existing?.materialType ?? 'cobre',
@@ -900,52 +925,72 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
       initialShrinkagePct: meta?.defaultShrinkagePct ?? 1.5,
       initialIsActive: existing?.isActive ?? true,
       onSave: (result) async {
-        final db = ref.read(databaseProvider);
-        int materialId;
+        final existingUuid = (!result.isNewRecord && existing != null)
+            ? _catalogUuidByLegacyId[existing.id]
+            : null;
+        final trimmedCode = result.code.trim().toUpperCase();
+        final resolvedCode = trimmedCode.isNotEmpty
+            ? trimmedCode
+            : await _generateNextUniqueSku(db);
 
-        if (!result.isNewRecord && existing != null) {
-          materialId = existing.id;
-          await (db.update(db.materialsTable)
-                ..where((t) => t.id.equals(existing.id)))
-              .write(
-            MaterialsTableCompanion(
-              name: Value(result.name),
-              materialType: Value(result.materialType),
-              defaultPricePerUnit: Value(result.pricePerKg),
-              isActive: Value(result.isActive),
-            ),
-          );
-        } else {
-          materialId = await db.into(db.materialsTable).insert(
-                MaterialsTableCompanion.insert(
-                  name: result.name,
-                  materialType: result.materialType,
-                  defaultUnit: const Value('kg'),
-                  defaultPricePerUnit: Value(result.pricePerKg),
-                  isActive: Value(result.isActive),
-                ),
-              );
+        // Validar unicidad de SKU antes de insertar para dar un mensaje claro
+        final allCatalog = await db.select(db.catalogMaterials).get();
+        for (final row in allCatalog) {
+          final rowCode = (row.code ?? '').trim().toUpperCase();
+          if (rowCode == resolvedCode && row.id != existingUuid) {
+            throw FormatException(
+              'El código SKU "$resolvedCode" ya está asignado a "${row.name}".',
+            );
+          }
         }
 
-        await _saveExtraMetadata(
-          materialId,
-          _MaterialExtraMeta(
-            code: result.code.isEmpty
-                ? 'MAT-${materialId.toString().padLeft(2, '0')}'
-                : result.code,
-            description: result.description.isEmpty
-                ? 'Material reciclable estándar'
-                : result.description,
-            defaultShrinkagePct: result.defaultShrinkagePct,
-            salePricePerKgCents: (result.salePricePerKg * 100).round(),
-            classificationLabel: result.classificationLabel,
-            updatedAt: DateTime.now(),
-          ),
-          isNewRecord: result.isNewRecord,
-          pricePerKg: result.pricePerKg,
-          isActive: result.isActive,
-        );
+        // Transacción atómica: `materials_table` y `materials` nunca quedan desincronizadas
+        await db.transaction(() async {
+          int materialId;
 
+          if (!result.isNewRecord && existing != null) {
+            materialId = existing.id;
+            await (db.update(db.materialsTable)
+                  ..where((t) => t.id.equals(existing.id)))
+                .write(
+              MaterialsTableCompanion(
+                name: Value(result.name),
+                materialType: Value(result.materialType),
+                defaultPricePerUnit: Value(result.pricePerKg),
+                isActive: Value(result.isActive),
+              ),
+            );
+          } else {
+            materialId = await db.into(db.materialsTable).insert(
+                  MaterialsTableCompanion.insert(
+                    name: result.name,
+                    materialType: result.materialType,
+                    defaultUnit: const Value('kg'),
+                    defaultPricePerUnit: Value(result.pricePerKg),
+                    isActive: Value(result.isActive),
+                  ),
+                );
+          }
+
+          await _saveExtraMetadata(
+            materialId,
+            _MaterialExtraMeta(
+              code: resolvedCode,
+              description: result.description.isEmpty
+                  ? 'Material reciclable estándar'
+                  : result.description,
+              defaultShrinkagePct: result.defaultShrinkagePct,
+              salePricePerKgCents: (result.salePricePerKg * 100).round(),
+              classificationLabel: result.classificationLabel,
+              updatedAt: DateTime.now(),
+            ),
+            isNewRecord: result.isNewRecord,
+            pricePerKg: result.pricePerKg,
+            isActive: result.isActive,
+          );
+        });
+
+        if (!mounted) return;
         _showToast(
           result.isNewRecord
               ? 'Material registrado: ${result.name}'

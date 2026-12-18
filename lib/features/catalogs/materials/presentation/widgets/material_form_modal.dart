@@ -41,6 +41,7 @@ class MaterialFormResult {
 class MaterialFormModal extends StatefulWidget {
   final bool isEdit;
   final String initialCode;
+  final String? suggestedNewCode;
   final String initialName;
   final String initialDescription;
   final String initialMaterialType;
@@ -55,6 +56,7 @@ class MaterialFormModal extends StatefulWidget {
     super.key,
     required this.isEdit,
     required this.initialCode,
+    this.suggestedNewCode,
     required this.initialName,
     required this.initialDescription,
     required this.initialMaterialType,
@@ -70,6 +72,7 @@ class MaterialFormModal extends StatefulWidget {
     BuildContext context, {
     required bool isEdit,
     required String initialCode,
+    String? suggestedNewCode,
     required String initialName,
     required String initialDescription,
     required String initialMaterialType,
@@ -89,6 +92,7 @@ class MaterialFormModal extends StatefulWidget {
       builder: (_) => MaterialFormModal(
         isEdit: isEdit,
         initialCode: initialCode,
+        suggestedNewCode: suggestedNewCode,
         initialName: initialName,
         initialDescription: initialDescription,
         initialMaterialType: initialMaterialType,
@@ -205,7 +209,8 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
       _isEditMode = toEdit;
       _validationError = null;
       if (!toEdit) {
-        _codeCtrl.text = 'MAT-NEW-${(DateTime.now().millisecond % 89) + 10}';
+        _codeCtrl.text = widget.suggestedNewCode ??
+            'MAT-${(DateTime.now().millisecondsSinceEpoch % 90000) + 10000}';
         _nameCtrl.clear();
         _priceCtrl.clear();
         _salePriceCtrl.clear();
@@ -298,9 +303,17 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
+        final String message;
+        if (e is FormatException && e.message.isNotEmpty) {
+          message = e.message;
+        } else if (e.toString().toLowerCase().contains('unique')) {
+          message = 'El código SKU "$code" ya existe. Usa un código diferente.';
+        } else {
+          message = 'No se pudo guardar el material. Verifica los datos.';
+        }
         setState(() {
           _isSaving = false;
-          _validationError = 'No se pudo guardar el material. Verifica los datos.';
+          _validationError = message;
         });
       }
     }
@@ -443,6 +456,46 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
                 ),
               ),
 
+              // Banner de error de validación fijo (siempre visible, sin recortes)
+              if (_validationError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.errorBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.error.withValues(alpha: 0.30),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 17,
+                          color: AppColors.error,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _validationError!,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.error,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
               // ── Contenido Scrollable del Modal ────────────────────────────
               Flexible(
                 child: SingleChildScrollView(
@@ -453,45 +506,6 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
                       // Card de Vista Previa del Material (Navy Profundo #1D2B4F)
                       _buildPreviewCard(),
                       const SizedBox(height: 12),
-
-                      // Banner de error de validación (si aplica)
-                      if (_validationError != null) ...[
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.errorBg,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: AppColors.error.withValues(alpha: 0.30),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.error_outline_rounded,
-                                size: 17,
-                                color: AppColors.error,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _validationError!,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.error,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
 
                       // 1. Identificación y Clasificación
                       _buildSectionCard(
