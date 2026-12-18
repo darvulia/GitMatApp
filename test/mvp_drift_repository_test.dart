@@ -164,7 +164,7 @@ void main() {
       expect(alloysMats.length, 1);
       expect(alloysMats.first.code, 'BZ-01');
 
-      // Crear "Radiador L.C." NO debe sobrescribir "Cobre de 1ra"
+      // Crear "Radiador L.C." NO debe sobrescribir "Cobre de 1ra" y guarda precio de venta independiente
       final newMatId = await repo.catalogs.upsertCatalogMaterial(
         classificationId: nonFerrous.id,
         code: 'RAD-01',
@@ -173,13 +173,15 @@ void main() {
         qualityLabel: 'Primera',
         iconName: 'bolt',
         initialPricePerKgCents: 11500,
+        salePricePerKgCents: 14250,
       );
       expect(UuidGenerator.isValid(newMatId), isTrue);
 
       final allMats = await repo.getCatalogMaterials();
       expect(allMats.length, 5);
       expect(allMats.any((m) => m.code == 'CU-01'), isTrue);
-      expect(allMats.any((m) => m.code == 'RAD-01'), isTrue);
+      final rad = allMats.firstWhere((m) => m.code == 'RAD-01');
+      expect(rad.salePricePerKgCents, 14250);
 
       final lists = await repo.getPriceLists();
       for (final pl in lists) {

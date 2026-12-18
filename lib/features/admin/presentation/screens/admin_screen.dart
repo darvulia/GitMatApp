@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,10 +8,8 @@ import '../../../../core/database/database_provider.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../../core/database/app_database.dart';
-import '../../../../core/database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
-import '../../../purchases/domain/entities/purchase_item.dart';
-import '../../../purchases/presentation/providers/purchases_provider.dart';
+import '../../../purchases/data/repositories/purchase_tickets_repository.dart';
 import '../../../reports/presentation/screens/reports_screen.dart';
 import '../../../waste/presentation/screens/waste_list_screen.dart';
 import '../widgets/admin_hero_banner.dart';
@@ -27,6 +26,64 @@ final adminMaterialsStreamProvider = StreamProvider.autoDispose<List<MaterialsTa
   return db.select(db.materialsTable).watch();
 });
 
+class _AdminCashSnapshot {
+  final int openingBalanceCents;
+  final bool isOpen;
+
+  const _AdminCashSnapshot({
+    required this.openingBalanceCents,
+    required this.isOpen,
+  });
+}
+
+final _adminCashRegisterProvider =
+    StreamProvider.autoDispose<_AdminCashSnapshot>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.cashRegister)
+        ..orderBy([(t) => OrderingTerm.desc(t.isOpen)])
+        ..limit(1))
+      .watchSingleOrNull()
+      .map(
+        (row) => _AdminCashSnapshot(
+          openingBalanceCents: row?.openingBalanceCents ?? 0,
+          isOpen: row?.isOpen ?? true,
+        ),
+      );
+});
+
+final _adminCashMovementsProvider =
+    StreamProvider.autoDispose<List<CashMovement>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.select(db.cashMovements).watch();
+});
+
+final _adminActiveCutoffProvider =
+    StreamProvider.autoDispose<DeliveryCutoff?>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.deliveryCutoffs)
+        ..where((t) => t.status.equals('DRAFT'))
+        ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+        ..limit(1))
+      .watchSingleOrNull();
+});
+
+final _adminActiveCatalogMaterialsProvider =
+    StreamProvider.autoDispose<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.catalogMaterials)
+        ..where((t) => t.isActive.equals(true)))
+      .watch()
+      .map((rows) => rows.length);
+});
+
+final _adminActivePriceListsCountProvider =
+    StreamProvider.autoDispose<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.priceLists)..where((t) => t.isActive.equals(true)))
+      .watch()
+      .map((rows) => rows.length);
+});
+
 class AdminScreen extends ConsumerStatefulWidget {
   final ValueChanged<int>? onNavigateTab;
 
@@ -40,25 +97,8 @@ class AdminScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminScreenState extends ConsumerState<AdminScreen> {
-  static const int _defaultOpeningBalanceCents = 5000000; // $50,000.00 MXN caja única
-
   String? _activeToastMessage;
   Timer? _toastTimer;
-  int _priceListsCount = 2;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPriceListsCount();
-  }
-
-  Future<void> _loadPriceListsCount() async {
-    final count =
-        await ref.read(mvpRepositoryProvider).getActivePriceListsCount();
-    if (mounted) {
-      setState(() => _priceListsCount = count);
-    }
-  }
 
   @override
   void dispose() {
@@ -80,38 +120,51 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final purchasesAsync = ref.watch(purchasesListStreamProvider);
-    final materialsAsync = ref.watch(adminMaterialsStreamProvider);
+    final paidTicketsAsync = ref.watch(paidPurchaseTicketsStreamProvider);
+    final cashSnapshotAsync = ref.watch(_adminCashRegisterProvider);
+    final cashMovementsAsync = ref.watch(_adminCashMovementsProvider);
+    final activeCutoffAsync = ref.watch(_adminActiveCutoffProvider);
+    final activeMaterialsCountAsync =
+        ref.watch(_adminActiveCatalogMaterialsProvider);
+    final activePriceListsCountAsync =
+        ref.watch(_adminActivePriceListsCountProvider);
 
-    final purchases = purchasesAsync.valueOrNull ?? const <PurchaseItem>[];
-    final materials = materialsAsync.valueOrNull ?? const <MaterialsTableData>[];
-    final activeMaterials = materials.where((m) => m.isActive).toList();
+    final paidTickets =
+        paidTicketsAsync.valueOrNull ?? const <PurchaseTicketAggregate>[];
+    final cashSnapshot = cashSnapshotAsync.valueOrNull ??
+        const _AdminCashSnapshot(openingBalanceCents: 0, isOpen: true);
+    final cashMovements =
+        cashMovementsAsync.valueOrNull ?? const <CashMovement>[];
+    final activeCutoff = activeCutoffAsync.valueOrNull;
+    final materialTypesCount = activeMaterialsCountAsync.valueOrNull ?? 0;
+    final priceListsCount = activePriceListsCountAsync.valueOrNull ?? 0;
 
-    final hasPurchases = purchases.isNotEmpty;
+    // Cálculos exactos en centavos y gramos desde tablas MVP (regla `rounding = none`)
+    final int openingBalanceCents = cashSnapshot.openingBalanceCents;
+    final int totalInflowsCents = cashMovements
+        .where((m) => m.direction == 'INFLOW')
+        .fold<int>(0, (sum, m) => sum + m.amountCents);
+    final int totalOutflowsCents = cashMovements
+        .where((m) => m.direction == 'OUTFLOW')
+        .fold<int>(0, (sum, m) => sum + m.amountCents);
+    final int availableCashCents =
+        openingBalanceCents + totalInflowsCents - totalOutflowsCents;
 
-    // Cálculos exactos en centavos y gramos (regla `rounding = none`)
-    final int totalOutflowsCents = purchases.fold<int>(
+    final int totalNetGrams = paidTickets.fold<int>(
       0,
-      (sum, item) => sum + (item.totalCost * 100).round(),
+      (sum, agg) => sum + agg.ticket.totalNetWeightGrams,
     );
-    final int availableCashCents = hasPurchases
-        ? (_defaultOpeningBalanceCents - totalOutflowsCents)
-        : 3285000; // $32,850.00 MXN
-
-    final int totalNetGrams = purchases.fold<int>(
+    final int totalWasteGrams = paidTickets.fold<int>(
       0,
-      (sum, item) => sum + (item.netQuantity * 1000).round(),
-    );
-    final int totalWasteGrams = purchases.fold<int>(
-      0,
-      (sum, item) => sum + (item.wasteQuantity * 1000).round(),
+      (sum, agg) => sum + agg.ticket.totalShrinkageWeightGrams,
     );
     final int grossGrams = totalNetGrams + totalWasteGrams;
-    final double avgWastePct = hasPurchases && grossGrams > 0
-        ? (totalWasteGrams / grossGrams) * 100.0
-        : 2.8;
+    final double avgWastePct =
+        grossGrams > 0 ? (totalWasteGrams / grossGrams) * 100.0 : 0.0;
 
-    final int materialTypesCount = activeMaterials.isNotEmpty ? activeMaterials.length : 4;
+    final String activeCutoffLabel = activeCutoff?.folio ?? 'Sin corte';
+    final String ticketsBadgeLabel =
+        '${paidTickets.length} ${paidTickets.length == 1 ? 'Ticket' : 'Tickets'}';
 
     return Scaffold(
       backgroundColor: AppColors.scaffoldBackground, // #FBF9F5 exacto del HTML
@@ -121,12 +174,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           children: [
             // ── TopBar Fija Homologada (Alex Harrison PRO) ───────────────────
             OperatorHeader(
-              operatorName: 'Alex Harrison',
+              operatorName: 'Operador Principal',
               operatorRole: 'Comprador • Caja Principal',
               onNotificationTap: () => _openCashCutModal(
                 context,
-                openingCents: _defaultOpeningBalanceCents,
-                outflowsCents: hasPurchases ? totalOutflowsCents : 1715000,
+                openingCents: openingBalanceCents,
+                inflowsCents: totalInflowsCents,
+                outflowsCents: totalOutflowsCents,
                 expectedCents: availableCashCents,
               ),
             ),
@@ -137,8 +191,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 color: AppColors.brandDarkSurface,
                 backgroundColor: AppColors.brandYellow,
                 onRefresh: () async {
-                  ref.invalidate(purchasesListStreamProvider);
-                  ref.invalidate(adminMaterialsStreamProvider);
+                  ref.invalidate(paidPurchaseTicketsStreamProvider);
+                  ref.invalidate(_adminCashRegisterProvider);
+                  ref.invalidate(_adminCashMovementsProvider);
+                  ref.invalidate(_adminActiveCutoffProvider);
+                  ref.invalidate(_adminActiveCatalogMaterialsProvider);
+                  ref.invalidate(_adminActivePriceListsCountProvider);
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -149,8 +207,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       // 1. HERO BANNER: Módulo de Administración (Caja Única & Lote Activo)
                       AdminHeroBanner(
                         balanceCents: availableCashCents,
-                        statusPillText: 'TURNO ACTIVO',
-                        activeCutoffCode: 'ENT-085',
+                        statusPillText:
+                            cashSnapshot.isOpen ? 'CAJA ACTIVA' : 'CAJA CERRADA',
+                        activeCutoffCode: activeCutoffLabel,
                         onCutoffTap: () {
                           _triggerModuleToast('Cortes de Entrega');
                           Navigator.of(context).push(
@@ -259,7 +318,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                               icon: Icons.local_shipping_rounded,
                               iconBg: AppColors.brandDarkSurface,
                               iconColor: AppColors.brandYellow,
-                              badgeText: 'ENT-085',
+                              badgeText: activeCutoffLabel,
                               badgeBg: const Color(0xFFF1F5F9),
                               badgeTextColor: AppColors.brandDarkSurface,
                               badgeBorderColor: const Color(0xFFE2E8F0),
@@ -316,25 +375,22 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                               iconBg: AppColors.brandYellowLight,
                               iconColor: AppColors.brandYellowDeep,
                               iconBorderColor: AppColors.brandYellow.withValues(alpha: 0.30),
-                              badgeText: '$_priceListsCount Vigentes',
+                              badgeText: '$priceListsCount Vigentes',
                               badgeBg: AppColors.brandYellowLight,
                               badgeTextColor: AppColors.brandYellowDeep,
                               badgeBorderColor: AppColors.brandYellow.withValues(alpha: 0.25),
                               title: 'Listas de Precios',
                               subtitle: 'Tarifas por kilo, clonación y lista activa',
                               actionLabel: 'Gestionar',
-                              onTap: () async {
+                              onTap: () {
                                 _triggerModuleToast('Listas de Precios');
-                                await Navigator.of(context).push(
+                                Navigator.of(context).push(
                                   MaterialPageRoute(
                                     builder: (_) => PriceListsScreen(
                                       onNavigateTab: widget.onNavigateTab,
                                     ),
                                   ),
                                 );
-                                if (mounted) {
-                                  await _loadPriceListsCount();
-                                }
                               },
                             ),
                           ),
@@ -351,7 +407,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                               iconBg: const Color(0xFFFFFBEB), // amber-50
                               iconColor: AppColors.brandYellowDeep,
                               iconBorderColor: AppColors.brandYellow.withValues(alpha: 0.30),
-                              badgeText: '-${avgWastePct.toStringAsFixed(1)}% prom',
+                              badgeText: avgWastePct > 0
+                                  ? '-${avgWastePct.toStringAsFixed(1)}% prom'
+                                  : '0.0% prom',
                               badgeBg: const Color(0xFFFEF3C7), // amber-100
                               badgeTextColor: AppColors.brandYellowDeep,
                               title: 'Mermas y Ajustes',
@@ -359,7 +417,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                               actionLabel: 'Inventario',
                               onTap: () {
                                 _triggerModuleToast('Mermas e Inventario');
-                                _openInventoryAndWasteSheet(context, purchases);
+                                _openInventoryAndWasteSheet(context, paidTickets);
                               },
                             ),
                           ),
@@ -400,7 +458,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                         iconColor: AppColors.brandDark,
                         iconBorderColor: const Color(0xFFC7D2FE), // indigo-200
                         title: 'Reportes & Métricas',
-                        badgeText: '${purchases.length} Tickets',
+                        badgeText: ticketsBadgeLabel,
                         badgeBg: const Color(0xFFE0E7FF), // indigo-100
                         badgeTextColor: AppColors.brandDark,
                         subtitle: 'Compras por periodo, vendedor, material y cortes de caja',
@@ -477,8 +535,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                             GestureDetector(
                               onTap: () => _openCashCutModal(
                                 context,
-                                openingCents: _defaultOpeningBalanceCents,
-                                outflowsCents: hasPurchases ? totalOutflowsCents : 1715000,
+                                openingCents: openingBalanceCents,
+                                inflowsCents: totalInflowsCents,
+                                outflowsCents: totalOutflowsCents,
                                 expectedCents: availableCashCents,
                               ),
                               child: Container(
@@ -559,13 +618,30 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   }
 
   // ── 3. Hoja de Inventario, Existencias (incl. negativos) y Mermas ──────────
-  void _openInventoryAndWasteSheet(BuildContext context, List<PurchaseItem> purchases) {
+  void _openInventoryAndWasteSheet(
+    BuildContext context,
+    List<PurchaseTicketAggregate> paidTickets,
+  ) {
     final stockGramsByMetal = <MetalType, int>{
       for (final m in MetalType.values) m: 0,
     };
-    for (final p in purchases) {
-      stockGramsByMetal[p.materialType] =
-          (stockGramsByMetal[p.materialType] ?? 0) + (p.netQuantity * 1000).round();
+    for (final agg in paidTickets) {
+      for (final item in agg.items) {
+        final name = item.materialName.toLowerCase();
+        final MetalType? metal = name.contains('cobre')
+            ? MetalType.cobre
+            : name.contains('bronce')
+                ? MetalType.bronce
+                : name.contains('aluminio')
+                    ? MetalType.aluminio
+                    : name.contains('acero')
+                        ? MetalType.acero
+                        : null;
+        if (metal != null) {
+          stockGramsByMetal[metal] =
+              (stockGramsByMetal[metal] ?? 0) + item.netWeightGrams;
+        }
+      }
     }
 
     showModalBottomSheet(
@@ -659,6 +735,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   void _openCashCutModal(
     BuildContext context, {
     required int openingCents,
+    required int inflowsCents,
     required int outflowsCents,
     required int expectedCents,
   }) {
@@ -730,7 +807,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     NumberFormatter.formatCurrency(openingCents / 100.0),
                   ),
                   _buildInfoLine(
-                    'Compras Pagadas (Egresos)',
+                    'Ingresos / Refuerzos',
+                    '+${NumberFormatter.formatCurrency(inflowsCents / 100.0)}',
+                    valueColor: AppColors.success,
+                  ),
+                  _buildInfoLine(
+                    'Egresos Totales',
                     '-${NumberFormatter.formatCurrency(outflowsCents / 100.0)}',
                     valueColor: AppColors.warning,
                   ),

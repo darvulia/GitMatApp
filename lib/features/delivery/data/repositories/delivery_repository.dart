@@ -37,6 +37,9 @@ class DeliveryRepository {
               netWeightGrams: p.netWeightGrams,
               shrinkagePctBasisPoints: p.shrinkagePctBasisPoints,
               referencePricePerKgCents: p.referencePricePerKgCents,
+              salePricePerKgCents: p.salePricePerKgCents > 0
+                  ? p.salePricePerKgCents
+                  : p.referencePricePerKgCents,
               notes: p.notes ?? '',
               createdAt: DateTime.tryParse(p.createdAt) ?? DateTime.now(),
             ),
@@ -116,6 +119,7 @@ class DeliveryRepository {
                 netWeightGrams: pkg.netWeightGrams,
                 shrinkagePctBasisPoints: Value(pkg.shrinkagePctBasisPoints),
                 referencePricePerKgCents: Value(pkg.referencePricePerKgCents),
+                salePricePerKgCents: Value(pkg.salePricePerKgCents),
                 notes: Value(pkg.notes),
                 createdAt: pkg.createdAt.toIso8601String(),
               ),

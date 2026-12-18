@@ -175,6 +175,7 @@ class CatalogsRepository {
     double defaultShrinkagePct = 0.0,
     bool isActive = true,
     int? initialPricePerKgCents,
+    int? salePricePerKgCents,
   }) async {
     final nowIso = DateTime.now().toIso8601String();
     final targetId = (id != null && UuidGenerator.isValid(id))
@@ -197,6 +198,7 @@ class CatalogsRepository {
                 qualityLabel: Value(qualityLabel),
                 iconName: Value(iconName),
                 defaultShrinkagePct: Value(defaultShrinkagePct),
+                salePricePerKgCents: Value(salePricePerKgCents ?? 0),
                 isActive: Value(isActive),
                 createdAt: nowIso,
                 updatedAt: nowIso,
@@ -214,6 +216,9 @@ class CatalogsRepository {
             qualityLabel: Value(qualityLabel),
             iconName: Value(iconName),
             defaultShrinkagePct: Value(defaultShrinkagePct),
+            salePricePerKgCents: salePricePerKgCents != null
+                ? Value(salePricePerKgCents)
+                : const Value.absent(),
             isActive: Value(isActive),
             updatedAt: Value(nowIso),
           ),

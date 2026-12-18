@@ -1,7 +1,7 @@
 # MatApp — Especificación funcional y técnica del MVP
-**Versión:** 1.1  
-**Fecha:** 12 de diciembre de 2026  
-**Estado:** Alcance actualizado con pantallas de Registro de Compra (carrito multi-ítem), Modal de Catálogo, Historial Homologado y Exportación PDF/Excel
+**Versión:** 1.2  
+**Fecha:** 17 de diciembre de 2026  
+**Estado:** Alcance actualizado con manejo de Precio de Venta por kg en catálogo de materiales y cortes de entrega a fundición
 
 ## 1. Propósito
 
@@ -26,7 +26,7 @@ Estas decisiones son obligatorias para la implementación del MVP y reemplazan c
 
 - Aplicación móvil local para un solo dispositivo.
 - Base de datos SQLite administrada con Drift.
-- Alta, edición y consulta de materiales.
+- Alta, edición y consulta de materiales (con precio de compra en listas de precios y **precio de venta por kg** independiente para entregas a fundición).
 - Clasificaciones de materiales.
 - Catálogo de compradores (clientes a quienes se entrega material).
 - Catálogo de vendedores (personas o negocios que venden material).
@@ -195,7 +195,8 @@ El cierre automático a medianoche no forma parte del MVP. El usuario realiza el
 ### 6.8 Cortes de entrega a fundición
 
 - Un corte agrupa paquetes de material que salen del inventario.
-- Cada paquete identifica material, clasificación/calidad, tipo de empaque, cantidad de empaques y peso neto.
+- Cada paquete identifica material, clasificación/calidad, tipo de empaque, cantidad de empaques, peso neto y **precio de venta por kilogramo** (`sale_price_per_kg_cents`), guardado como fotografía histórica independiente del precio de compra.
+- Al agregar un paquete se propone el precio de venta registrado en `materials.sale_price_per_kg_cents` (si es `$0.00`, se solicita capturarlo manualmente sin tomar por error el precio de compra).
 - Tipos de empaque iniciales: costal, atado/paca, tambor y cubo.
 - Los paquetes se consideran limpios y con 0% de merma para la entrega, de acuerdo con la regla operativa definida.
 - El destino se captura como texto libre; no se requiere catálogo de fundiciones en el MVP.
@@ -245,6 +246,7 @@ La base local se organiza en las siguientes tablas. Todas las tablas transaccion
 - `quality_label TEXT NULL` *(etiqueta de grado/calidad/estado, p. ej. `Primera`, `Segunda`, `Calidad A`, `Limpio`, `Estándar`)*
 - `icon_name TEXT NULL` *(identificador de ícono local para tarjetas del catálogo, p. ej. `bolt`, `layers`, `hexagon`, `view_in_ar`, `precision_manufacturing`)*
 - `default_shrinkage_pct REAL NOT NULL DEFAULT 0`
+- `sale_price_per_kg_cents INTEGER NOT NULL DEFAULT 0` *(precio de venta base por kg en centavos para cortes de entrega; no altera las listas de precios de compra)*
 - `is_active INTEGER NOT NULL DEFAULT 1`
 - `created_at TEXT NOT NULL`
 - `updated_at TEXT NOT NULL`
@@ -419,6 +421,7 @@ Cada compra pagada genera un movimiento `OUTFLOW` vinculado al ticket. Evitar ge
 - `package_count INTEGER NOT NULL DEFAULT 1`
 - `net_weight_grams INTEGER NOT NULL`
 - `shrinkage_pct_basis_points INTEGER NOT NULL DEFAULT 0`
+- `sale_price_per_kg_cents INTEGER NOT NULL DEFAULT 0` *(fotografía histórica del precio de venta aplicado al paquete en centavos/kg)*
 - `notes TEXT NULL`
 - `created_at TEXT NOT NULL`
 

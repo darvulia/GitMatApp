@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/number_formatter.dart';
+import '../../../../core/utils/uuid_generator.dart';
 import '../../domain/entities/delivery_cutoff.dart';
 import 'new_delivery_cutoff_modal.dart';
 
@@ -92,7 +93,7 @@ class _DeliveryPackageFormModalState extends State<DeliveryPackageFormModal> {
       _unitCount = initial.packageCount > 0 ? initial.packageCount : 1;
       _weightController.text = initial.netWeightKg.toStringAsFixed(2);
       _priceController.text =
-          (initial.referencePricePerKgCents / 100.0).toStringAsFixed(2);
+          (initial.salePricePerKgCents / 100.0).toStringAsFixed(2);
       _notesController.text = initial.notes;
     } else {
       _selectedMaterial = widget.materials.first;
@@ -161,13 +162,13 @@ class _DeliveryPackageFormModalState extends State<DeliveryPackageFormModal> {
       return;
     }
     if (priceCents <= 0) {
-      setState(() => _validationError = 'El precio por kg debe ser mayor a \$0.00.');
+      setState(() => _validationError = 'El precio de venta por kg debe ser mayor a \$0.00.');
       return;
     }
 
     final existing = widget.initialPackage;
     final record = DeliveryPackageRecord(
-      id: existing?.id ?? 'pkg-${DateTime.now().microsecondsSinceEpoch}',
+      id: existing?.id ?? UuidGenerator.v4(),
       materialId: _selectedMaterial.id,
       materialName: _selectedMaterial.name,
       materialSymbol: _selectedMaterial.symbol,
@@ -177,6 +178,7 @@ class _DeliveryPackageFormModalState extends State<DeliveryPackageFormModal> {
       netWeightGrams: netGrams,
       shrinkagePctBasisPoints: 0, // Regla MVP: 0% merma en entregas limpias
       referencePricePerKgCents: priceCents,
+      salePricePerKgCents: priceCents,
       notes: _notesController.text.trim(),
       createdAt: existing?.createdAt ?? DateTime.now(),
     );
@@ -712,7 +714,7 @@ class _DeliveryPackageFormModalState extends State<DeliveryPackageFormModal> {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'PRECIO DE REFERENCIA / KG (MXN EXACTO 2D)',
+                        'PRECIO DE VENTA / KG (MXN EXACTO 2D)',
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
@@ -1152,7 +1154,7 @@ class _DeliveryPackageFormModalState extends State<DeliveryPackageFormModal> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${NumberFormatter.formatCurrency(_parsedPricePerKgCents / 100.0)} / kg base',
+                                '${NumberFormatter.formatCurrency(_parsedPricePerKgCents / 100.0)} / kg venta',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(

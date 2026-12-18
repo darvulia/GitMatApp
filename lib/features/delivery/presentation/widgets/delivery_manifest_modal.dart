@@ -163,7 +163,9 @@ class DeliveryManifestModal extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${pkg.packageCount} ${pkg.packageType.displayName} • Merma: 0%',
+                              '${pkg.packageCount} ${pkg.packageType.displayName} • ${NumberFormatter.formatCurrency(pkg.salePricePerKgCents / 100.0)}/kg • Merma: 0%',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: AppColors.brandMuted,
@@ -225,7 +227,7 @@ class DeliveryManifestModal extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     _buildTotalLine(
-                      'Valor de Referencia (Exacto 2d)',
+                      'Total de Venta (Exacto 2d)',
                       NumberFormatter.formatCurrency(
                         cutoff.totalEstimatedValueCents / 100.0,
                       ),

@@ -13,6 +13,7 @@ class MaterialFormResult {
   final String classificationLabel; // No Ferrosos, Ferrosos, Aleaciones
   final String qualityGrade;
   final double pricePerKg;
+  final double salePricePerKg;
   final double defaultShrinkagePct;
   final bool isActive;
 
@@ -25,6 +26,7 @@ class MaterialFormResult {
     required this.classificationLabel,
     required this.qualityGrade,
     required this.pricePerKg,
+    this.salePricePerKg = 0.0,
     required this.defaultShrinkagePct,
     required this.isActive,
   });
@@ -44,6 +46,7 @@ class MaterialFormModal extends StatefulWidget {
   final String initialMaterialType;
   final String initialClassificationLabel;
   final double initialPricePerKg;
+  final double initialSalePricePerKg;
   final double initialShrinkagePct;
   final bool initialIsActive;
   final Future<void> Function(MaterialFormResult result) onSave;
@@ -57,6 +60,7 @@ class MaterialFormModal extends StatefulWidget {
     required this.initialMaterialType,
     required this.initialClassificationLabel,
     required this.initialPricePerKg,
+    this.initialSalePricePerKg = 0.0,
     required this.initialShrinkagePct,
     required this.initialIsActive,
     required this.onSave,
@@ -71,6 +75,7 @@ class MaterialFormModal extends StatefulWidget {
     required String initialMaterialType,
     required String initialClassificationLabel,
     required double initialPricePerKg,
+    double initialSalePricePerKg = 0.0,
     required double initialShrinkagePct,
     required bool initialIsActive,
     required Future<void> Function(MaterialFormResult result) onSave,
@@ -89,6 +94,7 @@ class MaterialFormModal extends StatefulWidget {
         initialMaterialType: initialMaterialType,
         initialClassificationLabel: initialClassificationLabel,
         initialPricePerKg: initialPricePerKg,
+        initialSalePricePerKg: initialSalePricePerKg,
         initialShrinkagePct: initialShrinkagePct,
         initialIsActive: initialIsActive,
         onSave: onSave,
@@ -111,6 +117,7 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
   late TextEditingController _codeCtrl;
   late TextEditingController _nameCtrl;
   late TextEditingController _priceCtrl;
+  late TextEditingController _salePriceCtrl;
   late TextEditingController _descCtrl;
 
   late String _selectedCategory; // No Ferrosos, Ferrosos, Aleaciones
@@ -131,6 +138,11 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
     _priceCtrl = TextEditingController(
       text: widget.initialPricePerKg > 0
           ? widget.initialPricePerKg.toStringAsFixed(2)
+          : '',
+    );
+    _salePriceCtrl = TextEditingController(
+      text: widget.initialSalePricePerKg > 0
+          ? widget.initialSalePricePerKg.toStringAsFixed(2)
           : '',
     );
     _descCtrl = TextEditingController(text: widget.initialDescription);
@@ -180,6 +192,7 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
     _codeCtrl.dispose();
     _nameCtrl.dispose();
     _priceCtrl.dispose();
+    _salePriceCtrl.dispose();
     _descCtrl.dispose();
     super.dispose();
   }
@@ -195,6 +208,7 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
         _codeCtrl.text = 'MAT-NEW-${(DateTime.now().millisecond % 89) + 10}';
         _nameCtrl.clear();
         _priceCtrl.clear();
+        _salePriceCtrl.clear();
         _descCtrl.clear();
         _selectedCategory = 'No Ferrosos';
         _selectedMetalType = 'cobre';
@@ -206,6 +220,9 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
         _nameCtrl.text = widget.initialName;
         _priceCtrl.text = widget.initialPricePerKg > 0
             ? widget.initialPricePerKg.toStringAsFixed(2)
+            : '';
+        _salePriceCtrl.text = widget.initialSalePricePerKg > 0
+            ? widget.initialSalePricePerKg.toStringAsFixed(2)
             : '';
         _descCtrl.text = widget.initialDescription;
         _selectedCategory = _normalizeCategory(widget.initialClassificationLabel);
@@ -224,6 +241,9 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
     final code = _codeCtrl.text.trim().toUpperCase();
     final priceRaw = _priceCtrl.text.trim().replaceAll(',', '');
     final parsedPrice = double.tryParse(priceRaw);
+    final salePriceRaw = _salePriceCtrl.text.trim().replaceAll(',', '');
+    final parsedSalePrice =
+        salePriceRaw.isEmpty ? 0.0 : double.tryParse(salePriceRaw);
 
     if (name.isEmpty) {
       setState(() => _validationError = 'Ingresa el nombre comercial del material.');
@@ -231,6 +251,10 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
     }
     if (parsedPrice == null || parsedPrice <= 0) {
       setState(() => _validationError = 'Ingresa un precio de compra mayor a \$0.00.');
+      return;
+    }
+    if (parsedSalePrice == null || parsedSalePrice < 0) {
+      setState(() => _validationError = 'El precio de venta no puede ser negativo.');
       return;
     }
     if (_shrinkagePct < 0 || _shrinkagePct > 100) {
@@ -245,6 +269,7 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
 
     // Regla MVP `rounding = none`: precisión exacta a 2 decimales (centavos)
     final exactPrice = (parsedPrice * 100).round() / 100.0;
+    final exactSalePrice = (parsedSalePrice * 100).round() / 100.0;
     final exactShrinkage = (_shrinkagePct * 10).round() / 10.0;
     final finalDescription = _descCtrl.text.trim().isEmpty
         ? _selectedQuality
@@ -265,6 +290,7 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
           classificationLabel: categoryForCatalog,
           qualityGrade: _selectedQuality,
           pricePerKg: exactPrice,
+          salePricePerKg: exactSalePrice,
           defaultShrinkagePct: exactShrinkage,
           isActive: _isActive,
         ),
@@ -845,6 +871,132 @@ class _MaterialFormModalState extends State<MaterialFormModal> {
                                   ),
                                 ),
                               ],
+                            ),
+                            const SizedBox(height: 10),
+                            // Precio de Venta / kg (usado en cortes de entrega a fundición)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF0FDF4),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFBBF7D0),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          'PRECIO DE VENTA (ENTREGAS)',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF166534),
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'MXN/kg',
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF15803D),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      const Text(
+                                        '\$',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF14532D),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _salePriceCtrl,
+                                          onChanged: (_) => setState(() {}),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                          inputFormatters: [
+                                            FilteringTextInputFormatter.allow(
+                                              RegExp(r'^\d*\.?\d{0,2}'),
+                                            ),
+                                          ],
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF14532D),
+                                          ),
+                                          decoration: const InputDecoration(
+                                            isDense: true,
+                                            filled: false,
+                                            contentPadding: EdgeInsets.zero,
+                                            border: InputBorder.none,
+                                            enabledBorder: InputBorder.none,
+                                            focusedBorder: InputBorder.none,
+                                            hintText: '0.00',
+                                            hintStyle: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF86EFAC),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Builder(
+                                    builder: (_) {
+                                      final buy = double.tryParse(
+                                            _priceCtrl.text
+                                                .trim()
+                                                .replaceAll(',', ''),
+                                          ) ??
+                                          0.0;
+                                      final sell = double.tryParse(
+                                            _salePriceCtrl.text
+                                                .trim()
+                                                .replaceAll(',', ''),
+                                          ) ??
+                                          0.0;
+                                      final lowMargin =
+                                          sell > 0 && buy > 0 && sell <= buy;
+                                      return Text(
+                                        lowMargin
+                                            ? 'Aviso: el precio de venta es menor o igual al de compra.'
+                                            : 'Tarifa propuesta en cortes de entrega a fundición',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: lowMargin
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: lowMargin
+                                              ? const Color(0xFFD97706)
+                                              : const Color(0xFF166534),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 10),
 

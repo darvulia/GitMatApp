@@ -30,7 +30,7 @@ Este skill define el modelo de datos oficial, las reglas transaccionales y el fl
 
 ### 2.1 Catálogos
 1. **`material_classifications`**: `id`, `name`, `description`, `is_active` (default 1), `created_at`, `updated_at`.
-2. **`materials`**: `id`, `classification_id` (FK), `code` (UNIQUE NULL), `name`, `description`, `quality_label` (NULL), `icon_name` (NULL), `default_shrinkage_pct`, `is_active` (default 1), `created_at`, `updated_at`.
+2. **`materials`**: `id`, `classification_id` (FK), `code` (UNIQUE NULL), `name`, `description`, `quality_label` (NULL), `icon_name` (NULL), `default_shrinkage_pct`, `sale_price_per_kg_cents` (default 0, precio de venta por kg en centavos), `is_active` (default 1), `created_at`, `updated_at`.
 3. **`sellers`**: `id`, `name`, `phone`, `notes`, `is_active` (default 1), `created_at`, `updated_at`.
 4. **`buyers`**: `id`, `name`, `phone`, `notes`, `is_active` (default 1), `created_at`, `updated_at`.
 
@@ -54,7 +54,7 @@ Este skill define el modelo de datos oficial, las reglas transaccionales y el fl
 
 ### 2.6 Cortes de Entrega y Respaldo
 14. **`delivery_cutoffs`**: `id`, `folio` (`UNIQUE`, `ENT-YYYYMMDD-####`), `buyer_id` (FK NULL), `destination_name`, `delivery_date`, `status` (`DRAFT` | `CONFIRMED` | `CANCELLED`), `notes`, `created_at`, `confirmed_at`.
-15. **`delivery_packages`**: `id`, `delivery_cutoff_id` (FK), `material_id` (FK), `package_type` (`SACK` | `BALE` | `DRUM` | `CUBE`), `package_count` (default 1), `net_weight_grams`, `shrinkage_pct_basis_points` (default 0), `notes`, `created_at`.
+15. **`delivery_packages`**: `id`, `delivery_cutoff_id` (FK), `material_id` (FK), `package_type` (`SACK` | `BALE` | `DRUM` | `CUBE`), `package_count` (default 1), `net_weight_grams`, `shrinkage_pct_basis_points` (default 0), `reference_price_per_kg_cents` (default 0), `sale_price_per_kg_cents` (default 0), `notes`, `created_at`.
 16. **`backup_history`** *(opcional recomendada)*: `id`, `code`, `file_name`, `file_path`, `created_at`, `file_size_bytes`, `status` (`SUCCESS` | `FAILED`), `notes`.
 17. **`report_exports`** *(opcional recomendada)*: `id`, `format` (`PDF` | `XLSX`), `period_type` (`DAY` | `WEEK` | `MONTH` | `RANGE`), `start_date`, `end_date`, `classification_filter`, `material_filter`, `include_financial_summary`, `include_seller_and_rate_detail`, `record_count`, `total_spent_cents`, `file_name`, `file_path`, `shared_via` (`DOWNLOAD` | `WHATSAPP` | `EMAIL` | NULL), `created_at`.
 

@@ -11,8 +11,8 @@ class PeriodSelectorPills extends StatelessWidget {
     super.key,
     required this.selectedIndex,
     required this.onPeriodChanged,
-    this.monthLabel = 'Mes (Marzo)',
-    this.batchLabel = 'Corte #C-085',
+    this.monthLabel = 'Mes',
+    this.batchLabel = 'Acopio',
   });
 
   @override

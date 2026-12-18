@@ -15,10 +15,12 @@ enum PriceListStep2Action {
 class PriceListStep2Result {
   final PriceListStep2Action action;
   final Map<String, int> calibratedPricesCents;
+  final Map<String, int> calibratedSalePricesCents;
 
   const PriceListStep2Result({
     required this.action,
     required this.calibratedPricesCents,
+    this.calibratedSalePricesCents = const {},
   });
 }
 
@@ -33,6 +35,7 @@ class PriceListStep2Modal extends StatefulWidget {
   final String listName;
   final Map<String, int> basePricesCents;
   final Map<String, int> initialPricesCents;
+  final Map<String, int> initialSalePricesCents;
   final Future<void> Function(PriceListStep2Result result) onComplete;
 
   const PriceListStep2Modal({
@@ -41,6 +44,7 @@ class PriceListStep2Modal extends StatefulWidget {
     required this.listName,
     required this.basePricesCents,
     required this.initialPricesCents,
+    this.initialSalePricesCents = const {},
     required this.onComplete,
   });
 
@@ -50,6 +54,7 @@ class PriceListStep2Modal extends StatefulWidget {
     required String listName,
     required Map<String, int> basePricesCents,
     required Map<String, int> initialPricesCents,
+    Map<String, int> initialSalePricesCents = const {},
     required Future<void> Function(PriceListStep2Result result) onComplete,
   }) {
     return showModalBottomSheet<void>(
@@ -63,6 +68,7 @@ class PriceListStep2Modal extends StatefulWidget {
         listName: listName,
         basePricesCents: basePricesCents,
         initialPricesCents: initialPricesCents,
+        initialSalePricesCents: initialSalePricesCents,
         onComplete: onComplete,
       ),
     );
@@ -122,7 +128,9 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
 
   final TextEditingController _searchCtrl = TextEditingController();
   late Map<String, TextEditingController> _priceCtrls;
+  late Map<String, TextEditingController> _salePriceCtrls;
   late Map<String, int> _currentPricesCents;
+  late Map<String, int> _currentSalePricesCents;
 
   String _searchQuery = '';
   String _selectedCategory = 'all';
@@ -135,7 +143,9 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
   void initState() {
     super.initState();
     _currentPricesCents = {};
+    _currentSalePricesCents = {};
     _priceCtrls = {};
+    _salePriceCtrls = {};
 
     for (final mat in _catalogMaterials) {
       final initialCents =
@@ -145,6 +155,14 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
       _currentPricesCents[mat.key] = initialCents;
       _priceCtrls[mat.key] = TextEditingController(
         text: (initialCents / 100.0).toStringAsFixed(2),
+      );
+
+      final initialSaleCents = widget.initialSalePricesCents[mat.key] ?? 0;
+      _currentSalePricesCents[mat.key] = initialSaleCents;
+      _salePriceCtrls[mat.key] = TextEditingController(
+        text: initialSaleCents > 0
+            ? (initialSaleCents / 100.0).toStringAsFixed(2)
+            : '',
       );
     }
 
@@ -156,6 +174,9 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
   void dispose() {
     _searchCtrl.dispose();
     for (final ctrl in _priceCtrls.values) {
+      ctrl.dispose();
+    }
+    for (final ctrl in _salePriceCtrls.values) {
       ctrl.dispose();
     }
     super.dispose();
@@ -199,10 +220,23 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
     }
   }
 
+  void _onSingleSalePriceChanged(String key, String raw) {
+    final cleaned = raw.trim().replaceAll(',', '');
+    if (cleaned.isEmpty) {
+      setState(() => _currentSalePricesCents[key] = 0);
+      return;
+    }
+    final parsed = double.tryParse(cleaned);
+    if (parsed != null && parsed >= 0) {
+      setState(() => _currentSalePricesCents[key] = (parsed * 100).round());
+    }
+  }
+
   Future<void> _submit(PriceListStep2Action action) async {
     if (_isSubmitting) return;
 
     final finalPrices = <String, int>{};
+    final finalSalePrices = <String, int>{};
     if (action != PriceListStep2Action.backToStep1) {
       for (final mat in _catalogMaterials) {
         final raw = _priceCtrls[mat.key]!.text.trim().replaceAll(',', '');
@@ -210,14 +244,27 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
         if (parsed == null || parsed <= 0) {
           setState(
             () => _validationError =
-                'Verifica el precio de ${mat.name} (debe ser mayor a \$0.00).',
+                'Verifica el precio de compra de ${mat.name} (debe ser mayor a \$0.00).',
           );
           return;
         }
         finalPrices[mat.key] = (parsed * 100).round();
+
+        final saleRaw =
+            _salePriceCtrls[mat.key]!.text.trim().replaceAll(',', '');
+        final parsedSale = saleRaw.isEmpty ? 0.0 : double.tryParse(saleRaw);
+        if (parsedSale == null || parsedSale < 0) {
+          setState(
+            () => _validationError =
+                'El precio de venta de ${mat.name} no puede ser negativo.',
+          );
+          return;
+        }
+        finalSalePrices[mat.key] = (parsedSale * 100).round();
       }
     } else {
       finalPrices.addAll(_currentPricesCents);
+      finalSalePrices.addAll(_currentSalePricesCents);
     }
 
     setState(() {
@@ -230,6 +277,7 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
         PriceListStep2Result(
           action: action,
           calibratedPricesCents: finalPrices,
+          calibratedSalePricesCents: finalSalePrices,
         ),
       );
       if (mounted) Navigator.of(context).pop();
@@ -1210,7 +1258,7 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Precio Lista (MXN/kg)',
+                        'Precio Compra (MXN/kg)',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1267,6 +1315,112 @@ class _PriceListStep2ModalState extends State<PriceListStep2Modal> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+
+          // Campo de Precio de Venta Editable (Entregas a Fundición)
+          Builder(
+            builder: (_) {
+              final buyCents = _currentPricesCents[mat.key] ?? 0;
+              final sellCents = _currentSalePricesCents[mat.key] ?? 0;
+              final lowMargin =
+                  sellCents > 0 && buyCents > 0 && sellCents <= buyCents;
+              final marginCents = sellCents - buyCents;
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: lowMargin
+                        ? const Color(0xFFFCD34D)
+                        : const Color(0xFFBBF7D0),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Flexible(
+                          child: Text(
+                            'Precio Venta (MXN/kg)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF166534),
+                            ),
+                          ),
+                        ),
+                        if (sellCents > 0 && buyCents > 0)
+                          Text(
+                            lowMargin
+                                ? 'Venta ≤ Compra'
+                                : 'Margen: +${NumberFormatter.formatCurrency(marginCents / 100.0)}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: lowMargin
+                                  ? const Color(0xFFD97706)
+                                  : const Color(0xFF15803D),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        const Text(
+                          '\$',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF14532D),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Expanded(
+                          child: TextField(
+                            controller: _salePriceCtrls[mat.key],
+                            onChanged: (v) =>
+                                _onSingleSalePriceChanged(mat.key, v),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(
+                                RegExp(r'^\d*\.?\d{0,2}'),
+                              ),
+                            ],
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF14532D),
+                            ),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              filled: false,
+                              hintText: '0.00',
+                              hintStyle: TextStyle(
+                                color: Color(0xFF86EFAC),
+                                fontWeight: FontWeight.w700,
+                              ),
+                              contentPadding: EdgeInsets.zero,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           const SizedBox(height: 8),
 

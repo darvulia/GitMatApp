@@ -2316,6 +2316,17 @@ class $CatalogMaterialsTable extends CatalogMaterials
         requiredDuringInsert: false,
         defaultValue: const Constant(0.0),
       );
+  static const VerificationMeta _salePricePerKgCentsMeta =
+      const VerificationMeta('salePricePerKgCents');
+  @override
+  late final GeneratedColumn<int> salePricePerKgCents = GeneratedColumn<int>(
+    'sale_price_per_kg_cents',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _isActiveMeta = const VerificationMeta(
     'isActive',
   );
@@ -2363,6 +2374,7 @@ class $CatalogMaterialsTable extends CatalogMaterials
     qualityLabel,
     iconName,
     defaultShrinkagePct,
+    salePricePerKgCents,
     isActive,
     createdAt,
     updatedAt,
@@ -2442,6 +2454,15 @@ class $CatalogMaterialsTable extends CatalogMaterials
         ),
       );
     }
+    if (data.containsKey('sale_price_per_kg_cents')) {
+      context.handle(
+        _salePricePerKgCentsMeta,
+        salePricePerKgCents.isAcceptableOrUnknown(
+          data['sale_price_per_kg_cents']!,
+          _salePricePerKgCentsMeta,
+        ),
+      );
+    }
     if (data.containsKey('is_active')) {
       context.handle(
         _isActiveMeta,
@@ -2505,6 +2526,10 @@ class $CatalogMaterialsTable extends CatalogMaterials
         DriftSqlType.double,
         data['${effectivePrefix}default_shrinkage_pct'],
       )!,
+      salePricePerKgCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sale_price_per_kg_cents'],
+      )!,
       isActive: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_active'],
@@ -2535,6 +2560,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
   final String? qualityLabel;
   final String? iconName;
   final double defaultShrinkagePct;
+  final int salePricePerKgCents;
   final bool isActive;
   final String createdAt;
   final String updatedAt;
@@ -2547,6 +2573,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
     this.qualityLabel,
     this.iconName,
     required this.defaultShrinkagePct,
+    required this.salePricePerKgCents,
     required this.isActive,
     required this.createdAt,
     required this.updatedAt,
@@ -2570,6 +2597,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
       map['icon_name'] = Variable<String>(iconName);
     }
     map['default_shrinkage_pct'] = Variable<double>(defaultShrinkagePct);
+    map['sale_price_per_kg_cents'] = Variable<int>(salePricePerKgCents);
     map['is_active'] = Variable<bool>(isActive);
     map['created_at'] = Variable<String>(createdAt);
     map['updated_at'] = Variable<String>(updatedAt);
@@ -2592,6 +2620,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
           ? const Value.absent()
           : Value(iconName),
       defaultShrinkagePct: Value(defaultShrinkagePct),
+      salePricePerKgCents: Value(salePricePerKgCents),
       isActive: Value(isActive),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
@@ -2614,6 +2643,9 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
       defaultShrinkagePct: serializer.fromJson<double>(
         json['defaultShrinkagePct'],
       ),
+      salePricePerKgCents: serializer.fromJson<int>(
+        json['salePricePerKgCents'],
+      ),
       isActive: serializer.fromJson<bool>(json['isActive']),
       createdAt: serializer.fromJson<String>(json['createdAt']),
       updatedAt: serializer.fromJson<String>(json['updatedAt']),
@@ -2631,6 +2663,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
       'qualityLabel': serializer.toJson<String?>(qualityLabel),
       'iconName': serializer.toJson<String?>(iconName),
       'defaultShrinkagePct': serializer.toJson<double>(defaultShrinkagePct),
+      'salePricePerKgCents': serializer.toJson<int>(salePricePerKgCents),
       'isActive': serializer.toJson<bool>(isActive),
       'createdAt': serializer.toJson<String>(createdAt),
       'updatedAt': serializer.toJson<String>(updatedAt),
@@ -2646,6 +2679,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
     Value<String?> qualityLabel = const Value.absent(),
     Value<String?> iconName = const Value.absent(),
     double? defaultShrinkagePct,
+    int? salePricePerKgCents,
     bool? isActive,
     String? createdAt,
     String? updatedAt,
@@ -2658,6 +2692,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
     qualityLabel: qualityLabel.present ? qualityLabel.value : this.qualityLabel,
     iconName: iconName.present ? iconName.value : this.iconName,
     defaultShrinkagePct: defaultShrinkagePct ?? this.defaultShrinkagePct,
+    salePricePerKgCents: salePricePerKgCents ?? this.salePricePerKgCents,
     isActive: isActive ?? this.isActive,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -2680,6 +2715,9 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
       defaultShrinkagePct: data.defaultShrinkagePct.present
           ? data.defaultShrinkagePct.value
           : this.defaultShrinkagePct,
+      salePricePerKgCents: data.salePricePerKgCents.present
+          ? data.salePricePerKgCents.value
+          : this.salePricePerKgCents,
       isActive: data.isActive.present ? data.isActive.value : this.isActive,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -2697,6 +2735,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
           ..write('qualityLabel: $qualityLabel, ')
           ..write('iconName: $iconName, ')
           ..write('defaultShrinkagePct: $defaultShrinkagePct, ')
+          ..write('salePricePerKgCents: $salePricePerKgCents, ')
           ..write('isActive: $isActive, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -2714,6 +2753,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
     qualityLabel,
     iconName,
     defaultShrinkagePct,
+    salePricePerKgCents,
     isActive,
     createdAt,
     updatedAt,
@@ -2730,6 +2770,7 @@ class CatalogMaterial extends DataClass implements Insertable<CatalogMaterial> {
           other.qualityLabel == this.qualityLabel &&
           other.iconName == this.iconName &&
           other.defaultShrinkagePct == this.defaultShrinkagePct &&
+          other.salePricePerKgCents == this.salePricePerKgCents &&
           other.isActive == this.isActive &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -2744,6 +2785,7 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
   final Value<String?> qualityLabel;
   final Value<String?> iconName;
   final Value<double> defaultShrinkagePct;
+  final Value<int> salePricePerKgCents;
   final Value<bool> isActive;
   final Value<String> createdAt;
   final Value<String> updatedAt;
@@ -2757,6 +2799,7 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
     this.qualityLabel = const Value.absent(),
     this.iconName = const Value.absent(),
     this.defaultShrinkagePct = const Value.absent(),
+    this.salePricePerKgCents = const Value.absent(),
     this.isActive = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -2771,6 +2814,7 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
     this.qualityLabel = const Value.absent(),
     this.iconName = const Value.absent(),
     this.defaultShrinkagePct = const Value.absent(),
+    this.salePricePerKgCents = const Value.absent(),
     this.isActive = const Value.absent(),
     required String createdAt,
     required String updatedAt,
@@ -2789,6 +2833,7 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
     Expression<String>? qualityLabel,
     Expression<String>? iconName,
     Expression<double>? defaultShrinkagePct,
+    Expression<int>? salePricePerKgCents,
     Expression<bool>? isActive,
     Expression<String>? createdAt,
     Expression<String>? updatedAt,
@@ -2804,6 +2849,8 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
       if (iconName != null) 'icon_name': iconName,
       if (defaultShrinkagePct != null)
         'default_shrinkage_pct': defaultShrinkagePct,
+      if (salePricePerKgCents != null)
+        'sale_price_per_kg_cents': salePricePerKgCents,
       if (isActive != null) 'is_active': isActive,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -2820,6 +2867,7 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
     Value<String?>? qualityLabel,
     Value<String?>? iconName,
     Value<double>? defaultShrinkagePct,
+    Value<int>? salePricePerKgCents,
     Value<bool>? isActive,
     Value<String>? createdAt,
     Value<String>? updatedAt,
@@ -2834,6 +2882,7 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
       qualityLabel: qualityLabel ?? this.qualityLabel,
       iconName: iconName ?? this.iconName,
       defaultShrinkagePct: defaultShrinkagePct ?? this.defaultShrinkagePct,
+      salePricePerKgCents: salePricePerKgCents ?? this.salePricePerKgCents,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -2870,6 +2919,9 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
         defaultShrinkagePct.value,
       );
     }
+    if (salePricePerKgCents.present) {
+      map['sale_price_per_kg_cents'] = Variable<int>(salePricePerKgCents.value);
+    }
     if (isActive.present) {
       map['is_active'] = Variable<bool>(isActive.value);
     }
@@ -2896,6 +2948,7 @@ class CatalogMaterialsCompanion extends UpdateCompanion<CatalogMaterial> {
           ..write('qualityLabel: $qualityLabel, ')
           ..write('iconName: $iconName, ')
           ..write('defaultShrinkagePct: $defaultShrinkagePct, ')
+          ..write('salePricePerKgCents: $salePricePerKgCents, ')
           ..write('isActive: $isActive, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -10611,6 +10664,17 @@ class $DeliveryPackagesTable extends DeliveryPackages
         requiredDuringInsert: false,
         defaultValue: const Constant(0),
       );
+  static const VerificationMeta _salePricePerKgCentsMeta =
+      const VerificationMeta('salePricePerKgCents');
+  @override
+  late final GeneratedColumn<int> salePricePerKgCents = GeneratedColumn<int>(
+    'sale_price_per_kg_cents',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _notesMeta = const VerificationMeta('notes');
   @override
   late final GeneratedColumn<String> notes = GeneratedColumn<String>(
@@ -10644,6 +10708,7 @@ class $DeliveryPackagesTable extends DeliveryPackages
     netWeightGrams,
     shrinkagePctBasisPoints,
     referencePricePerKgCents,
+    salePricePerKgCents,
     notes,
     createdAt,
   ];
@@ -10763,6 +10828,15 @@ class $DeliveryPackagesTable extends DeliveryPackages
         ),
       );
     }
+    if (data.containsKey('sale_price_per_kg_cents')) {
+      context.handle(
+        _salePricePerKgCentsMeta,
+        salePricePerKgCents.isAcceptableOrUnknown(
+          data['sale_price_per_kg_cents']!,
+          _salePricePerKgCentsMeta,
+        ),
+      );
+    }
     if (data.containsKey('notes')) {
       context.handle(
         _notesMeta,
@@ -10830,6 +10904,10 @@ class $DeliveryPackagesTable extends DeliveryPackages
         DriftSqlType.int,
         data['${effectivePrefix}reference_price_per_kg_cents'],
       )!,
+      salePricePerKgCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sale_price_per_kg_cents'],
+      )!,
       notes: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
@@ -10859,6 +10937,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
   final int netWeightGrams;
   final int shrinkagePctBasisPoints;
   final int referencePricePerKgCents;
+  final int salePricePerKgCents;
   final String? notes;
   final String createdAt;
   const DeliveryPackage({
@@ -10873,6 +10952,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
     required this.netWeightGrams,
     required this.shrinkagePctBasisPoints,
     required this.referencePricePerKgCents,
+    required this.salePricePerKgCents,
     this.notes,
     required this.createdAt,
   });
@@ -10892,6 +10972,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
     map['reference_price_per_kg_cents'] = Variable<int>(
       referencePricePerKgCents,
     );
+    map['sale_price_per_kg_cents'] = Variable<int>(salePricePerKgCents);
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
     }
@@ -10912,6 +10993,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
       netWeightGrams: Value(netWeightGrams),
       shrinkagePctBasisPoints: Value(shrinkagePctBasisPoints),
       referencePricePerKgCents: Value(referencePricePerKgCents),
+      salePricePerKgCents: Value(salePricePerKgCents),
       notes: notes == null && nullToAbsent
           ? const Value.absent()
           : Value(notes),
@@ -10942,6 +11024,9 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
       referencePricePerKgCents: serializer.fromJson<int>(
         json['referencePricePerKgCents'],
       ),
+      salePricePerKgCents: serializer.fromJson<int>(
+        json['salePricePerKgCents'],
+      ),
       notes: serializer.fromJson<String?>(json['notes']),
       createdAt: serializer.fromJson<String>(json['createdAt']),
     );
@@ -10965,6 +11050,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
       'referencePricePerKgCents': serializer.toJson<int>(
         referencePricePerKgCents,
       ),
+      'salePricePerKgCents': serializer.toJson<int>(salePricePerKgCents),
       'notes': serializer.toJson<String?>(notes),
       'createdAt': serializer.toJson<String>(createdAt),
     };
@@ -10982,6 +11068,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
     int? netWeightGrams,
     int? shrinkagePctBasisPoints,
     int? referencePricePerKgCents,
+    int? salePricePerKgCents,
     Value<String?> notes = const Value.absent(),
     String? createdAt,
   }) => DeliveryPackage(
@@ -10998,6 +11085,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
         shrinkagePctBasisPoints ?? this.shrinkagePctBasisPoints,
     referencePricePerKgCents:
         referencePricePerKgCents ?? this.referencePricePerKgCents,
+    salePricePerKgCents: salePricePerKgCents ?? this.salePricePerKgCents,
     notes: notes.present ? notes.value : this.notes,
     createdAt: createdAt ?? this.createdAt,
   );
@@ -11034,6 +11122,9 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
       referencePricePerKgCents: data.referencePricePerKgCents.present
           ? data.referencePricePerKgCents.value
           : this.referencePricePerKgCents,
+      salePricePerKgCents: data.salePricePerKgCents.present
+          ? data.salePricePerKgCents.value
+          : this.salePricePerKgCents,
       notes: data.notes.present ? data.notes.value : this.notes,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
@@ -11053,6 +11144,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
           ..write('netWeightGrams: $netWeightGrams, ')
           ..write('shrinkagePctBasisPoints: $shrinkagePctBasisPoints, ')
           ..write('referencePricePerKgCents: $referencePricePerKgCents, ')
+          ..write('salePricePerKgCents: $salePricePerKgCents, ')
           ..write('notes: $notes, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
@@ -11072,6 +11164,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
     netWeightGrams,
     shrinkagePctBasisPoints,
     referencePricePerKgCents,
+    salePricePerKgCents,
     notes,
     createdAt,
   );
@@ -11090,6 +11183,7 @@ class DeliveryPackage extends DataClass implements Insertable<DeliveryPackage> {
           other.netWeightGrams == this.netWeightGrams &&
           other.shrinkagePctBasisPoints == this.shrinkagePctBasisPoints &&
           other.referencePricePerKgCents == this.referencePricePerKgCents &&
+          other.salePricePerKgCents == this.salePricePerKgCents &&
           other.notes == this.notes &&
           other.createdAt == this.createdAt);
 }
@@ -11106,6 +11200,7 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
   final Value<int> netWeightGrams;
   final Value<int> shrinkagePctBasisPoints;
   final Value<int> referencePricePerKgCents;
+  final Value<int> salePricePerKgCents;
   final Value<String?> notes;
   final Value<String> createdAt;
   final Value<int> rowid;
@@ -11121,6 +11216,7 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
     this.netWeightGrams = const Value.absent(),
     this.shrinkagePctBasisPoints = const Value.absent(),
     this.referencePricePerKgCents = const Value.absent(),
+    this.salePricePerKgCents = const Value.absent(),
     this.notes = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -11137,6 +11233,7 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
     required int netWeightGrams,
     this.shrinkagePctBasisPoints = const Value.absent(),
     this.referencePricePerKgCents = const Value.absent(),
+    this.salePricePerKgCents = const Value.absent(),
     this.notes = const Value.absent(),
     required String createdAt,
     this.rowid = const Value.absent(),
@@ -11160,6 +11257,7 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
     Expression<int>? netWeightGrams,
     Expression<int>? shrinkagePctBasisPoints,
     Expression<int>? referencePricePerKgCents,
+    Expression<int>? salePricePerKgCents,
     Expression<String>? notes,
     Expression<String>? createdAt,
     Expression<int>? rowid,
@@ -11179,6 +11277,8 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
         'shrinkage_pct_basis_points': shrinkagePctBasisPoints,
       if (referencePricePerKgCents != null)
         'reference_price_per_kg_cents': referencePricePerKgCents,
+      if (salePricePerKgCents != null)
+        'sale_price_per_kg_cents': salePricePerKgCents,
       if (notes != null) 'notes': notes,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
@@ -11197,6 +11297,7 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
     Value<int>? netWeightGrams,
     Value<int>? shrinkagePctBasisPoints,
     Value<int>? referencePricePerKgCents,
+    Value<int>? salePricePerKgCents,
     Value<String?>? notes,
     Value<String>? createdAt,
     Value<int>? rowid,
@@ -11215,6 +11316,7 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
           shrinkagePctBasisPoints ?? this.shrinkagePctBasisPoints,
       referencePricePerKgCents:
           referencePricePerKgCents ?? this.referencePricePerKgCents,
+      salePricePerKgCents: salePricePerKgCents ?? this.salePricePerKgCents,
       notes: notes ?? this.notes,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
@@ -11261,6 +11363,9 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
         referencePricePerKgCents.value,
       );
     }
+    if (salePricePerKgCents.present) {
+      map['sale_price_per_kg_cents'] = Variable<int>(salePricePerKgCents.value);
+    }
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
@@ -11287,6 +11392,7 @@ class DeliveryPackagesCompanion extends UpdateCompanion<DeliveryPackage> {
           ..write('netWeightGrams: $netWeightGrams, ')
           ..write('shrinkagePctBasisPoints: $shrinkagePctBasisPoints, ')
           ..write('referencePricePerKgCents: $referencePricePerKgCents, ')
+          ..write('salePricePerKgCents: $salePricePerKgCents, ')
           ..write('notes: $notes, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
@@ -14288,6 +14394,7 @@ typedef $$CatalogMaterialsTableCreateCompanionBuilder =
       Value<String?> qualityLabel,
       Value<String?> iconName,
       Value<double> defaultShrinkagePct,
+      Value<int> salePricePerKgCents,
       Value<bool> isActive,
       required String createdAt,
       required String updatedAt,
@@ -14303,6 +14410,7 @@ typedef $$CatalogMaterialsTableUpdateCompanionBuilder =
       Value<String?> qualityLabel,
       Value<String?> iconName,
       Value<double> defaultShrinkagePct,
+      Value<int> salePricePerKgCents,
       Value<bool> isActive,
       Value<String> createdAt,
       Value<String> updatedAt,
@@ -14463,6 +14571,11 @@ class $$CatalogMaterialsTableFilterComposer
 
   ColumnFilters<double> get defaultShrinkagePct => $composableBuilder(
     column: $table.defaultShrinkagePct,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get salePricePerKgCents => $composableBuilder(
+    column: $table.salePricePerKgCents,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14650,6 +14763,11 @@ class $$CatalogMaterialsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get salePricePerKgCents => $composableBuilder(
+    column: $table.salePricePerKgCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isActive => $composableBuilder(
     column: $table.isActive,
     builder: (column) => ColumnOrderings(column),
@@ -14723,6 +14841,11 @@ class $$CatalogMaterialsTableAnnotationComposer
 
   GeneratedColumn<double> get defaultShrinkagePct => $composableBuilder(
     column: $table.defaultShrinkagePct,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get salePricePerKgCents => $composableBuilder(
+    column: $table.salePricePerKgCents,
     builder: (column) => column,
   );
 
@@ -14906,6 +15029,7 @@ class $$CatalogMaterialsTableTableManager
                 Value<String?> qualityLabel = const Value.absent(),
                 Value<String?> iconName = const Value.absent(),
                 Value<double> defaultShrinkagePct = const Value.absent(),
+                Value<int> salePricePerKgCents = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
                 Value<String> createdAt = const Value.absent(),
                 Value<String> updatedAt = const Value.absent(),
@@ -14919,6 +15043,7 @@ class $$CatalogMaterialsTableTableManager
                 qualityLabel: qualityLabel,
                 iconName: iconName,
                 defaultShrinkagePct: defaultShrinkagePct,
+                salePricePerKgCents: salePricePerKgCents,
                 isActive: isActive,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -14934,6 +15059,7 @@ class $$CatalogMaterialsTableTableManager
                 Value<String?> qualityLabel = const Value.absent(),
                 Value<String?> iconName = const Value.absent(),
                 Value<double> defaultShrinkagePct = const Value.absent(),
+                Value<int> salePricePerKgCents = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
                 required String createdAt,
                 required String updatedAt,
@@ -14947,6 +15073,7 @@ class $$CatalogMaterialsTableTableManager
                 qualityLabel: qualityLabel,
                 iconName: iconName,
                 defaultShrinkagePct: defaultShrinkagePct,
+                salePricePerKgCents: salePricePerKgCents,
                 isActive: isActive,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -21005,6 +21132,7 @@ typedef $$DeliveryPackagesTableCreateCompanionBuilder =
       required int netWeightGrams,
       Value<int> shrinkagePctBasisPoints,
       Value<int> referencePricePerKgCents,
+      Value<int> salePricePerKgCents,
       Value<String?> notes,
       required String createdAt,
       Value<int> rowid,
@@ -21022,6 +21150,7 @@ typedef $$DeliveryPackagesTableUpdateCompanionBuilder =
       Value<int> netWeightGrams,
       Value<int> shrinkagePctBasisPoints,
       Value<int> referencePricePerKgCents,
+      Value<int> salePricePerKgCents,
       Value<String?> notes,
       Value<String> createdAt,
       Value<int> rowid,
@@ -21125,6 +21254,11 @@ class $$DeliveryPackagesTableFilterComposer
 
   ColumnFilters<int> get referencePricePerKgCents => $composableBuilder(
     column: $table.referencePricePerKgCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get salePricePerKgCents => $composableBuilder(
+    column: $table.salePricePerKgCents,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -21239,6 +21373,11 @@ class $$DeliveryPackagesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get salePricePerKgCents => $composableBuilder(
+    column: $table.salePricePerKgCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get notes => $composableBuilder(
     column: $table.notes,
     builder: (column) => ColumnOrderings(column),
@@ -21348,6 +21487,11 @@ class $$DeliveryPackagesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get salePricePerKgCents => $composableBuilder(
+    column: $table.salePricePerKgCents,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
 
@@ -21442,6 +21586,7 @@ class $$DeliveryPackagesTableTableManager
                 Value<int> netWeightGrams = const Value.absent(),
                 Value<int> shrinkagePctBasisPoints = const Value.absent(),
                 Value<int> referencePricePerKgCents = const Value.absent(),
+                Value<int> salePricePerKgCents = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
                 Value<String> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -21457,6 +21602,7 @@ class $$DeliveryPackagesTableTableManager
                 netWeightGrams: netWeightGrams,
                 shrinkagePctBasisPoints: shrinkagePctBasisPoints,
                 referencePricePerKgCents: referencePricePerKgCents,
+                salePricePerKgCents: salePricePerKgCents,
                 notes: notes,
                 createdAt: createdAt,
                 rowid: rowid,
@@ -21474,6 +21620,7 @@ class $$DeliveryPackagesTableTableManager
                 required int netWeightGrams,
                 Value<int> shrinkagePctBasisPoints = const Value.absent(),
                 Value<int> referencePricePerKgCents = const Value.absent(),
+                Value<int> salePricePerKgCents = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
                 required String createdAt,
                 Value<int> rowid = const Value.absent(),
@@ -21489,6 +21636,7 @@ class $$DeliveryPackagesTableTableManager
                 netWeightGrams: netWeightGrams,
                 shrinkagePctBasisPoints: shrinkagePctBasisPoints,
                 referencePricePerKgCents: referencePricePerKgCents,
+                salePricePerKgCents: salePricePerKgCents,
                 notes: notes,
                 createdAt: createdAt,
                 rowid: rowid,

@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/database/app_database.dart';
+import '../../../../core/database/database_provider.dart';
 import '../../../../core/database/mvp_repository.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
@@ -109,6 +112,7 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
   List<_PriceListRecord> _lists = const [];
   final Map<String, String> _uuidByLegacyKey = {};
   final Map<String, String> _legacyKeyByUuid = {};
+  final Map<String, int> _salePricesByLegacyKey = {};
 
   String? _toastMessage;
   bool _toastIsError = false;
@@ -132,21 +136,26 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
     final catalogMats = await repo.getCatalogMaterials();
     _uuidByLegacyKey.clear();
     _legacyKeyByUuid.clear();
+    _salePricesByLegacyKey.clear();
     for (final m in catalogMats) {
       final code = (m.code ?? '').toUpperCase();
       final name = m.name.toLowerCase();
       if (code == 'CU-01' || (name.contains('cobre') && !_uuidByLegacyKey.containsKey('cobre'))) {
         _uuidByLegacyKey['cobre'] = m.id;
         _legacyKeyByUuid[m.id] = 'cobre';
+        _salePricesByLegacyKey['cobre'] = m.salePricePerKgCents;
       } else if (code == 'BZ-01' || (name.contains('bronce') && !_uuidByLegacyKey.containsKey('bronce'))) {
         _uuidByLegacyKey['bronce'] = m.id;
         _legacyKeyByUuid[m.id] = 'bronce';
+        _salePricesByLegacyKey['bronce'] = m.salePricePerKgCents;
       } else if (code == 'AL-01' || (name.contains('aluminio') && !_uuidByLegacyKey.containsKey('aluminio'))) {
         _uuidByLegacyKey['aluminio'] = m.id;
         _legacyKeyByUuid[m.id] = 'aluminio';
+        _salePricesByLegacyKey['aluminio'] = m.salePricePerKgCents;
       } else if (code == 'FE-01' || (name.contains('acero') && !_uuidByLegacyKey.containsKey('acero'))) {
         _uuidByLegacyKey['acero'] = m.id;
         _legacyKeyByUuid[m.id] = 'acero';
+        _salePricesByLegacyKey['acero'] = m.salePricePerKgCents;
       }
     }
 
@@ -1293,6 +1302,26 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
     );
   }
 
+  Future<void> _persistSalePrices(Map<String, int> salePricesByKey) async {
+    if (salePricesByKey.isEmpty) return;
+    final db = ref.read(databaseProvider);
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction(() async {
+      for (final entry in salePricesByKey.entries) {
+        final uuid = _uuidByLegacyKey[entry.key] ?? entry.key;
+        if (!UuidGenerator.isValid(uuid)) continue;
+        await (db.update(db.catalogMaterials)..where((t) => t.id.equals(uuid)))
+            .write(
+          CatalogMaterialsCompanion(
+            salePricePerKgCents: Value(entry.value),
+            updatedAt: Value(nowIso),
+          ),
+        );
+        _salePricesByLegacyKey[entry.key] = entry.value;
+      }
+    });
+  }
+
   // ── Modal Paso 2 de 3: Calibración de Precios (`rounding = none`) ─────────
   void _openStep2Modal(
     BuildContext context,
@@ -1305,7 +1334,9 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
       listName: list.name,
       basePricesCents: basePricesCents,
       initialPricesCents: list.pricesPerKgCents,
+      initialSalePricesCents: Map<String, int>.from(_salePricesByLegacyKey),
       onComplete: (step2Result) async {
+        await _persistSalePrices(step2Result.calibratedSalePricesCents);
         final now = DateTime.now();
         final isDraft = step2Result.action == PriceListStep2Action.saveDraft;
         final updatedList = list.copyWith(
@@ -1372,7 +1403,9 @@ class _PriceListsScreenState extends ConsumerState<PriceListsScreen> {
       initialSetAsDefault: list.isDefault,
       basePricesCents: basePricesCents,
       calibratedPricesCents: list.pricesPerKgCents,
+      calibratedSalePricesCents: Map<String, int>.from(_salePricesByLegacyKey),
       onComplete: (step3Result) async {
+        await _persistSalePrices(step3Result.calibratedSalePricesCents);
         if (step3Result.action == PriceListStep3Action.backToStep2 && mounted) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {

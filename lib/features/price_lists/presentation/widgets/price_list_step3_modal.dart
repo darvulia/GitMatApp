@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/number_formatter.dart';
@@ -14,10 +15,12 @@ enum PriceListStep3Action {
 class PriceListStep3Result {
   final PriceListStep3Action action;
   final bool setAsDefault;
+  final Map<String, int> calibratedSalePricesCents;
 
   const PriceListStep3Result({
     required this.action,
     required this.setAsDefault,
+    this.calibratedSalePricesCents = const {},
   });
 }
 
@@ -33,6 +36,7 @@ class PriceListStep3Modal extends StatefulWidget {
   final bool initialSetAsDefault;
   final Map<String, int> basePricesCents;
   final Map<String, int> calibratedPricesCents;
+  final Map<String, int> calibratedSalePricesCents;
   final Future<void> Function(PriceListStep3Result result) onComplete;
 
   const PriceListStep3Modal({
@@ -43,6 +47,7 @@ class PriceListStep3Modal extends StatefulWidget {
     required this.initialSetAsDefault,
     required this.basePricesCents,
     required this.calibratedPricesCents,
+    this.calibratedSalePricesCents = const {},
     required this.onComplete,
   });
 
@@ -54,6 +59,7 @@ class PriceListStep3Modal extends StatefulWidget {
     required bool initialSetAsDefault,
     required Map<String, int> basePricesCents,
     required Map<String, int> calibratedPricesCents,
+    Map<String, int> calibratedSalePricesCents = const {},
     required Future<void> Function(PriceListStep3Result result) onComplete,
   }) {
     return showModalBottomSheet<void>(
@@ -69,6 +75,7 @@ class PriceListStep3Modal extends StatefulWidget {
         initialSetAsDefault: initialSetAsDefault,
         basePricesCents: basePricesCents,
         calibratedPricesCents: calibratedPricesCents,
+        calibratedSalePricesCents: calibratedSalePricesCents,
         onComplete: onComplete,
       ),
     );
@@ -111,12 +118,30 @@ class _PriceListStep3ModalState extends State<PriceListStep3Modal> {
   ];
 
   late bool _setAsDefault;
+  late Map<String, TextEditingController> _salePriceCtrls;
   bool _isSubmitting = false;
 
   @override
   void initState() {
     super.initState();
     _setAsDefault = widget.initialSetAsDefault;
+    _salePriceCtrls = {
+      for (final m in _materials)
+        m.key: TextEditingController(
+          text: (widget.calibratedSalePricesCents[m.key] ?? 0) > 0
+              ? ((widget.calibratedSalePricesCents[m.key] ?? 0) / 100.0)
+                  .toStringAsFixed(2)
+              : '',
+        ),
+    };
+  }
+
+  @override
+  void dispose() {
+    for (final ctrl in _salePriceCtrls.values) {
+      ctrl.dispose();
+    }
+    super.dispose();
   }
 
   double _averageImpactPct() {
@@ -147,12 +172,20 @@ class _PriceListStep3ModalState extends State<PriceListStep3Modal> {
 
   Future<void> _submit(PriceListStep3Action action) async {
     if (_isSubmitting) return;
+    final finalSalePrices = <String, int>{};
+    for (final m in _materials) {
+      final raw = _salePriceCtrls[m.key]!.text.trim().replaceAll(',', '');
+      final parsed = raw.isEmpty ? 0.0 : (double.tryParse(raw) ?? 0.0);
+      finalSalePrices[m.key] = parsed >= 0 ? (parsed * 100).round() : 0;
+    }
+
     setState(() => _isSubmitting = true);
     try {
       await widget.onComplete(
         PriceListStep3Result(
           action: action,
           setAsDefault: _setAsDefault,
+          calibratedSalePricesCents: finalSalePrices,
         ),
       );
       if (mounted) Navigator.of(context).pop();
@@ -725,7 +758,7 @@ class _PriceListStep3ModalState extends State<PriceListStep3Modal> {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   const Text(
-                                    'MXN/kg',
+                                    'Compra / kg',
                                     style: TextStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w600,
@@ -737,9 +770,70 @@ class _PriceListStep3ModalState extends State<PriceListStep3Modal> {
                                       currCents / 100.0,
                                     ),
                                     style: const TextStyle(
-                                      fontSize: 14.5,
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
-                                      color: AppColors.success,
+                                      color: AppColors.brandDarkSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    width: 96,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF0FDF4),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: const Color(0xFFBBF7D0),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Text(
+                                          'V \$',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF166534),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _salePriceCtrls[m.key],
+                                            textAlign: TextAlign.right,
+                                            keyboardType: const TextInputType
+                                                .numberWithOptions(
+                                              decimal: true,
+                                            ),
+                                            inputFormatters: [
+                                              FilteringTextInputFormatter.allow(
+                                                RegExp(r'^\d*\.?\d{0,2}'),
+                                              ),
+                                            ],
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF14532D),
+                                            ),
+                                            decoration: const InputDecoration(
+                                              isDense: true,
+                                              filled: false,
+                                              hintText: '0.00',
+                                              hintStyle: TextStyle(
+                                                color: Color(0xFF86EFAC),
+                                                fontSize: 11,
+                                              ),
+                                              contentPadding: EdgeInsets.zero,
+                                              border: InputBorder.none,
+                                              enabledBorder: InputBorder.none,
+                                              focusedBorder: InputBorder.none,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],

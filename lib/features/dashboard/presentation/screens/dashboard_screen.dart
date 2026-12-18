@@ -1,11 +1,12 @@
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/database/app_database.dart';
+import '../../../../core/database/database_provider.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/number_formatter.dart';
 import '../../../purchases/data/repositories/purchase_tickets_repository.dart';
-import '../../../purchases/domain/entities/purchase_item.dart';
-import '../../../purchases/presentation/providers/purchases_provider.dart';
 import '../../../purchases/presentation/screens/new_purchase_screen.dart';
 import '../../../purchases/presentation/screens/purchases_history_screen.dart';
 import '../widgets/active_batch_card.dart';
@@ -28,77 +29,209 @@ class DashboardScreen extends ConsumerStatefulWidget {
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
+class _DashboardCashSnapshot {
+  final int openingBalanceCents;
+  final bool isOpen;
+
+  const _DashboardCashSnapshot({
+    required this.openingBalanceCents,
+    required this.isOpen,
+  });
+}
+
+class _DashboardActiveBatch {
+  final String pillLabel;
+  final String title;
+  final String statusLabel;
+  final int totalAccumulatedCents;
+  final int classifiedWeightGrams;
+
+  const _DashboardActiveBatch({
+    required this.pillLabel,
+    required this.title,
+    required this.statusLabel,
+    required this.totalAccumulatedCents,
+    required this.classifiedWeightGrams,
+  });
+
+  static const empty = _DashboardActiveBatch(
+    pillLabel: 'Acopio',
+    title: 'Sin corte activo',
+    statusLabel: 'Sin Lote',
+    totalAccumulatedCents: 0,
+    classifiedWeightGrams: 0,
+  );
+}
+
+final _dashboardCashRegisterProvider =
+    StreamProvider.autoDispose<_DashboardCashSnapshot>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.cashRegister)
+        ..orderBy([(t) => OrderingTerm.desc(t.isOpen)])
+        ..limit(1))
+      .watchSingleOrNull()
+      .map(
+        (row) => _DashboardCashSnapshot(
+          openingBalanceCents: row?.openingBalanceCents ?? 0,
+          isOpen: row?.isOpen ?? true,
+        ),
+      );
+});
+
+final _dashboardCashMovementsProvider =
+    StreamProvider.autoDispose<List<CashMovement>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.select(db.cashMovements).watch();
+});
+
+final _dashboardActiveCutoffProvider =
+    StreamProvider.autoDispose<DeliveryCutoff?>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.deliveryCutoffs)
+        ..where((t) => t.status.equals('DRAFT'))
+        ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+        ..limit(1))
+      .watchSingleOrNull();
+});
+
+final _dashboardDeliveryPackagesProvider =
+    StreamProvider.autoDispose.family<List<DeliveryPackage>, String>(
+  (ref, cutoffId) {
+    final db = ref.watch(databaseProvider);
+    return (db.select(db.deliveryPackages)
+          ..where((t) => t.deliveryCutoffId.equals(cutoffId)))
+        .watch();
+  },
+);
+
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
-  // Saldo inicial de la caja única en centavos ($50,000.00 MXN = 5,000,000 centavos)
-  static const int _defaultOpeningBalanceCents = 5000000;
-  static const int _targetCutoffCapacityGrams = 8340000; // ~8,340 kg capacidad de corte a fundición
+  static const int _targetCutoffCapacityGrams = 8340000;
 
-  int _selectedPeriodIndex = 0; // 0: Hoy (Diario), 1: Mes, 2: Corte #C-085
+  int _selectedPeriodIndex = 0; // 0: Hoy (Diario), 1: Mes, 2: Corte activo / Acopio
 
-  List<PurchaseItem> _filterPurchasesByPeriod(List<PurchaseItem> all, int periodIndex) {
+  List<PurchaseTicketAggregate> _filterTicketsByPeriod(
+    List<PurchaseTicketAggregate> all,
+    int periodIndex,
+  ) {
     if (all.isEmpty) return const [];
     final now = DateTime.now();
     if (periodIndex == 0) {
-      return all.where((p) =>
-          p.purchaseDate.year == now.year &&
-          p.purchaseDate.month == now.month &&
-          p.purchaseDate.day == now.day).toList();
+      return all.where((agg) {
+        final dt = DateTime.tryParse(agg.ticket.purchaseDate);
+        return dt != null &&
+            dt.year == now.year &&
+            dt.month == now.month &&
+            dt.day == now.day;
+      }).toList();
     } else if (periodIndex == 1) {
-      return all.where((p) =>
-          p.purchaseDate.year == now.year &&
-          p.purchaseDate.month == now.month).toList();
+      return all.where((agg) {
+        final dt = DateTime.tryParse(agg.ticket.purchaseDate);
+        return dt != null && dt.year == now.year && dt.month == now.month;
+      }).toList();
     }
-    // periodIndex == 2 -> Corte activo (todas las compras acumuladas en acopio)
     return all;
   }
 
   @override
   Widget build(BuildContext context) {
-    final purchasesAsync = ref.watch(purchasesListStreamProvider);
     final paidTicketsAsync = ref.watch(paidPurchaseTicketsStreamProvider);
     final recentItemsAsync = ref.watch(recentPurchaseItemsStreamProvider);
+    final cashSnapshotAsync = ref.watch(_dashboardCashRegisterProvider);
+    final cashMovementsAsync = ref.watch(_dashboardCashMovementsProvider);
+    final activeCutoffAsync = ref.watch(_dashboardActiveCutoffProvider);
 
-    final allPurchases = purchasesAsync.valueOrNull ?? const <PurchaseItem>[];
     final paidTickets =
         paidTicketsAsync.valueOrNull ?? const <PurchaseTicketAggregate>[];
     final recentItems =
         recentItemsAsync.valueOrNull ?? const <RecentPurchaseItemRecord>[];
-    final filteredPurchases = _filterPurchasesByPeriod(allPurchases, _selectedPeriodIndex);
-    final hasAnyDbPurchases = allPurchases.isNotEmpty;
+    final cashSnapshot = cashSnapshotAsync.valueOrNull ??
+        const _DashboardCashSnapshot(openingBalanceCents: 0, isOpen: true);
+    final cashMovements =
+        cashMovementsAsync.valueOrNull ?? const <CashMovement>[];
+    final activeCutoff = activeCutoffAsync.valueOrNull;
 
-    // Cálculos exactos en enteros (centavos y gramos) según regla MVP `rounding = none`
-    final int allOutflowsCents = allPurchases.fold<int>(
+    final activePackages = activeCutoff != null
+        ? (ref
+                .watch(_dashboardDeliveryPackagesProvider(activeCutoff.id))
+                .valueOrNull ??
+            const <DeliveryPackage>[])
+        : const <DeliveryPackage>[];
+
+    // Saldo real de caja única = saldo_inicial + ingresos - egresos (centavos exactos)
+    final int openingBalanceCents = cashSnapshot.openingBalanceCents;
+    final int totalInflowsCents = cashMovements
+        .where((m) => m.direction == 'INFLOW')
+        .fold<int>(0, (sum, m) => sum + m.amountCents);
+    final int totalOutflowsCents = cashMovements
+        .where((m) => m.direction == 'OUTFLOW')
+        .fold<int>(0, (sum, m) => sum + m.amountCents);
+    final int availableCashCents =
+        openingBalanceCents + totalInflowsCents - totalOutflowsCents;
+
+    // Métricas KPI reales desde `purchase_tickets` pagados (sin redondeo comercial)
+    final filteredTickets =
+        _filterTicketsByPeriod(paidTickets, _selectedPeriodIndex);
+    final int periodSpentCents = filteredTickets.fold<int>(
       0,
-      (sum, item) => sum + (item.totalCost * 100).round(),
+      (sum, agg) =>
+          sum +
+          (agg.ticket.totalPaidCents > 0
+              ? agg.ticket.totalPaidCents
+              : agg.ticket.totalPayableCents),
     );
-    final int allNetGrams = allPurchases.fold<int>(
+    final int periodNetGrams = filteredTickets.fold<int>(
       0,
-      (sum, item) => sum + (item.netQuantity * 1000).round(),
+      (sum, agg) => sum + agg.ticket.totalNetWeightGrams,
     );
+    final int periodWasteGrams = filteredTickets.fold<int>(
+      0,
+      (sum, agg) => sum + agg.ticket.totalShrinkageWeightGrams,
+    );
+    final int periodWeighings = filteredTickets.fold<int>(
+      0,
+      (sum, agg) => sum + agg.items.length,
+    );
+    final String spentSubLabel = filteredTickets.isEmpty
+        ? 'Sin compras'
+        : '${filteredTickets.length} ${filteredTickets.length == 1 ? 'ticket' : 'tickets'}';
 
-    // Saldo esperado en caja única = saldo_inicial + ingresos - egresos
-    final int availableCashCents = hasAnyDbPurchases
-        ? (_defaultOpeningBalanceCents - allOutflowsCents)
-        : 3285000; // $32,850.00 MXN referencia visual inicial
+    // Lote activo de salida (`delivery_cutoffs` con estado DRAFT)
+    final _DashboardActiveBatch activeBatch;
+    if (activeCutoff == null) {
+      activeBatch = _DashboardActiveBatch.empty;
+    } else {
+      final dest = activeCutoff.destinationName.trim();
+      final totalCents = activePackages.fold<int>(0, (sum, pkg) {
+        final unitCents = pkg.salePricePerKgCents > 0
+            ? pkg.salePricePerKgCents
+            : pkg.referencePricePerKgCents;
+        return sum + ((pkg.netWeightGrams * unitCents) / 1000.0).round();
+      });
+      final totalGrams = activePackages.fold<int>(
+        0,
+        (sum, pkg) => sum + pkg.netWeightGrams,
+      );
+      activeBatch = _DashboardActiveBatch(
+        pillLabel: activeCutoff.folio,
+        title: dest.isNotEmpty
+            ? '${activeCutoff.folio} ($dest)'
+            : activeCutoff.folio,
+        statusLabel: 'En Acopio',
+        totalAccumulatedCents: totalCents,
+        classifiedWeightGrams: totalGrams,
+      );
+    }
 
-    // Métricas KPI del período seleccionado
-    final int periodSpentCents = hasAnyDbPurchases
-        ? filteredPurchases.fold<int>(0, (s, p) => s + (p.totalCost * 100).round())
-        : 1842000;
-    final int periodNetGrams = hasAnyDbPurchases
-        ? filteredPurchases.fold<int>(0, (s, p) => s + (p.netQuantity * 1000).round())
-        : 4120000;
-    final int periodWasteGrams = hasAnyDbPurchases
-        ? filteredPurchases.fold<int>(0, (s, p) => s + (p.wasteQuantity * 1000).round())
-        : 118600; // ~2.8% de merma en referencia
-    final int periodWeighings = hasAnyDbPurchases ? filteredPurchases.length : 26;
+    final int batchPercent = activeBatch.classifiedWeightGrams > 0
+        ? ((activeBatch.classifiedWeightGrams / _targetCutoffCapacityGrams) *
+                100)
+            .round()
+            .clamp(1, 100)
+        : 0;
 
-    // Acopio activo hacia fundición (Corte #C-085)
-    final int batchAccumulatedCents = hasAnyDbPurchases ? allOutflowsCents : 4291000;
-    final int batchClassifiedGrams = hasAnyDbPurchases ? allNetGrams : 6840000;
-    final int batchPercent = hasAnyDbPurchases
-        ? ((batchClassifiedGrams / _targetCutoffCapacityGrams) * 100).round().clamp(1, 100)
-        : 82;
+    final String cashShiftLabel = availableCashCents < 0
+        ? 'Saldo en Alerta'
+        : (availableCashCents == 0 ? 'Sin Fondo' : 'Fondo Disponible');
 
     final currentMonthName = DateFormatter.monthName(DateTime.now().month);
 
@@ -110,7 +243,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           children: [
             // ── TopBar fija con borde inferior #EFE9DC/70 como en el HTML ────
             OperatorHeader(
-              operatorName: 'Alex Harrison',
+              operatorName: 'Operador Principal',
               operatorRole: 'Comprador • Caja Principal',
               onNotificationTap: () => _showDaySummaryModal(
                 context,
@@ -127,9 +260,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 color: AppColors.brandDarkSurface,
                 backgroundColor: AppColors.brandYellow,
                 onRefresh: () async {
-                  ref.invalidate(purchasesListStreamProvider);
                   ref.invalidate(paidPurchaseTicketsStreamProvider);
                   ref.invalidate(recentPurchaseItemsStreamProvider);
+                  ref.invalidate(_dashboardCashRegisterProvider);
+                  ref.invalidate(_dashboardCashMovementsProvider);
+                  ref.invalidate(_dashboardActiveCutoffProvider);
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -140,11 +275,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       // 1. Tarjeta Principal de Saldo de Caja Única (#1D2B4F)
                       CashFundCard(
                         availableFundCents: availableCashCents,
-                        shiftLabel: availableCashCents >= 0 ? 'Fondo Completo' : 'Saldo en Alerta',
+                        statusBadgeLabel:
+                            cashSnapshot.isOpen ? 'CAJA ACTIVA' : 'CAJA CERRADA',
+                        shiftLabel: cashShiftLabel,
                         onArqueoTap: () => _showArqueoModal(
                           context,
-                          openingCents: _defaultOpeningBalanceCents,
-                          outflowsCents: hasAnyDbPurchases ? allOutflowsCents : 1715000,
+                          openingCents: openingBalanceCents,
+                          inflowsCents: totalInflowsCents,
+                          outflowsCents: totalOutflowsCents,
                           expectedCents: availableCashCents,
                         ),
                       ),
@@ -164,11 +302,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 3. Selector de Período (Hoy / Mes / Corte #C-085)
+                      // 3. Selector de Período (Hoy / Mes / Acopio)
                       PeriodSelectorPills(
                         selectedIndex: _selectedPeriodIndex,
                         monthLabel: 'Mes ($currentMonthName)',
-                        batchLabel: 'Corte #C-085',
+                        batchLabel: activeBatch.pillLabel,
                         onPeriodChanged: (index) {
                           setState(() => _selectedPeriodIndex = index);
                         },
@@ -181,15 +319,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         totalNetGrams: periodNetGrams,
                         totalWasteGrams: periodWasteGrams,
                         totalWeighings: periodWeighings,
+                        trendLabel: spentSubLabel,
                       ),
                       const SizedBox(height: 14),
 
                       // 5. Lote Activo de Salida / Acopio en Proceso (#1D2B4F)
                       ActiveBatchCard(
-                        cutoffTitle: 'Corte #C-085 (Fundición)',
-                        statusLabel: 'En Acopio',
-                        totalAccumulatedCents: batchAccumulatedCents,
-                        classifiedWeightGrams: batchClassifiedGrams,
+                        cutoffTitle: activeBatch.title,
+                        statusLabel: activeBatch.statusLabel,
+                        totalAccumulatedCents: activeBatch.totalAccumulatedCents,
+                        classifiedWeightGrams: activeBatch.classifiedWeightGrams,
                         classifiedPercent: batchPercent,
                         onGenerateCorteTap: () => widget.onNavigateTab?.call(3),
                       ),
@@ -236,6 +375,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   void _showArqueoModal(
     BuildContext context, {
     required int openingCents,
+    required int inflowsCents,
     required int outflowsCents,
     required int expectedCents,
   }) {
@@ -299,7 +439,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     AppColors.brandDarkSurface,
                   ),
                   _buildArqueoRow(
-                    'Egresos por Compras Pagadas',
+                    'Ingresos / Refuerzos',
+                    '+${NumberFormatter.formatCurrency(inflowsCents / 100.0)}',
+                    AppColors.success,
+                  ),
+                  _buildArqueoRow(
+                    'Egresos Totales en Caja',
                     '-${NumberFormatter.formatCurrency(outflowsCents / 100.0)}',
                     AppColors.warning,
                   ),

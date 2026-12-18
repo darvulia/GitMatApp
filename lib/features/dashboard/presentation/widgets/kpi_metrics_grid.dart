@@ -15,7 +15,7 @@ class KpiMetricsGrid extends StatelessWidget {
     required this.totalNetGrams,
     required this.totalWasteGrams,
     required this.totalWeighings,
-    this.trendLabel = '+12%',
+    this.trendLabel = '',
   });
 
   @override
@@ -52,25 +52,7 @@ class KpiMetricsGrid extends StatelessWidget {
                 height: 1.2,
               ),
             ),
-            subWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.trending_up_rounded,
-                  color: Color(0xFF059669), // emerald-600
-                  size: 12,
-                ),
-                const SizedBox(width: 2),
-                Text(
-                  trendLabel,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF059669),
-                  ),
-                ),
-              ],
-            ),
+            subWidget: _buildTrendSubWidget(),
           ),
         ),
         const SizedBox(width: 10),
@@ -216,6 +198,61 @@ class KpiMetricsGrid extends StatelessWidget {
             child: subWidget,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildTrendSubWidget() {
+    final trimmed = trendLabel.trim();
+    if (trimmed.isEmpty) {
+      return const Text(
+        'Sin compras',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w500,
+          color: AppColors.brandMuted,
+        ),
+      );
+    }
+
+    final isPositiveTrend = trimmed.startsWith('+');
+    final isNegativeTrend = trimmed.startsWith('-');
+    if (isPositiveTrend || isNegativeTrend) {
+      final color =
+          isPositiveTrend ? const Color(0xFF059669) : AppColors.warning;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isPositiveTrend
+                ? Icons.trending_up_rounded
+                : Icons.trending_down_rounded,
+            color: color,
+            size: 12,
+          ),
+          const SizedBox(width: 2),
+          Text(
+            trimmed,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Text(
+      trimmed,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w500,
+        color: AppColors.brandMuted,
       ),
     );
   }

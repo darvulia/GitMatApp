@@ -77,6 +77,33 @@ class AppDatabaseMigrations {
     if (from < 4) {
       await _migrateAllMvpPrimaryKeysToUuidV4(db);
     }
+
+    if (from < 5) {
+      await m.addColumn(
+        db.catalogMaterials,
+        db.catalogMaterials.salePricePerKgCents,
+      );
+      await m.addColumn(
+        db.deliveryPackages,
+        db.deliveryPackages.salePricePerKgCents,
+      );
+      await db.customStatement(
+        'UPDATE delivery_packages SET sale_price_per_kg_cents = reference_price_per_kg_cents WHERE sale_price_per_kg_cents = 0',
+      );
+      // Backfill de precios de venta iniciales sugeridos en materiales base si siguen en 0
+      await db.customStatement(
+        "UPDATE materials SET sale_price_per_kg_cents = 17000 WHERE UPPER(code) = 'CU-01' AND sale_price_per_kg_cents = 0",
+      );
+      await db.customStatement(
+        "UPDATE materials SET sale_price_per_kg_cents = 13000 WHERE UPPER(code) = 'BZ-01' AND sale_price_per_kg_cents = 0",
+      );
+      await db.customStatement(
+        "UPDATE materials SET sale_price_per_kg_cents = 5000 WHERE UPPER(code) = 'AL-01' AND sale_price_per_kg_cents = 0",
+      );
+      await db.customStatement(
+        "UPDATE materials SET sale_price_per_kg_cents = 1200 WHERE UPPER(code) = 'FE-01' AND sale_price_per_kg_cents = 0",
+      );
+    }
   }
 
   /// Convierte de forma segura e íntegra todas las llaves primarias y foráneas

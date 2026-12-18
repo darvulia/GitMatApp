@@ -1392,7 +1392,7 @@ class _NewDeliveryCutoffModalState extends State<NewDeliveryCutoffModal> {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              'Valor Ref.',
+                              'Total Venta',
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,

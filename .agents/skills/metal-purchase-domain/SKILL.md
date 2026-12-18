@@ -76,6 +76,7 @@ Para cada renglón del ticket (`purchase_ticket_items`):
 ### C. Cortes de Entrega a Fundición (`delivery_cutoffs` & `delivery_packages`)
 - Tipos de empaque válidos: `SACK` (costal), `BALE` (atado/paca), `DRUM` (tambor), `CUBE` (cubo).
 - Paquetes limpios con `0%` de merma (`shrinkage_pct_basis_points = 0`) y destino en texto libre (`destination_name`).
+- Cada paquete se valúa con el **precio de venta por kg** (`sale_price_per_kg_cents`, independiente del precio de compra) congelado como fotografía histórica: `estimatedSaleValueCents = round(netWeightGrams * salePricePerKgCents / 1000)` (`rounding = none`). Si un material tiene `sale_price_per_kg_cents = 0`, no se debe usar el precio de compra como fallback silencioso.
 - Al pasar a `CONFIRMED`, genera movimientos `DELIVERY_OUT` por paquete y manifiesto PDF/imprimible **sin código QR**.
 
 ---

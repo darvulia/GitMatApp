@@ -22,6 +22,7 @@ class _MaterialExtraMeta {
   final String code;
   final String description;
   final double defaultShrinkagePct;
+  final int salePricePerKgCents;
   final String classificationLabel; // No Ferroso, Ferroso, Aleaciones
   final DateTime updatedAt;
 
@@ -29,6 +30,7 @@ class _MaterialExtraMeta {
     required this.code,
     required this.description,
     required this.defaultShrinkagePct,
+    this.salePricePerKgCents = 0,
     required this.classificationLabel,
     required this.updatedAt,
   });
@@ -120,6 +122,7 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
           code: matched.code ?? 'MAT-${legacy.id}',
           description: matched.description ?? '',
           defaultShrinkagePct: matched.defaultShrinkagePct,
+          salePricePerKgCents: matched.salePricePerKgCents,
           classificationLabel: uiClassLabel,
           updatedAt: DateTime.tryParse(matched.updatedAt) ?? legacy.createdAt,
         );
@@ -188,6 +191,7 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
       defaultShrinkagePct: meta.defaultShrinkagePct,
       isActive: isActive,
       initialPricePerKgCents: (pricePerKg * 100).round(),
+      salePricePerKgCents: meta.salePricePerKgCents,
     );
     _catalogUuidByLegacyId[materialId] = savedUuid;
   }
@@ -892,6 +896,7 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
       initialMaterialType: existing?.materialType ?? 'cobre',
       initialClassificationLabel: meta?.classificationLabel ?? 'No Ferroso',
       initialPricePerKg: existing?.defaultPricePerUnit ?? 0.0,
+      initialSalePricePerKg: (meta?.salePricePerKgCents ?? 0) / 100.0,
       initialShrinkagePct: meta?.defaultShrinkagePct ?? 1.5,
       initialIsActive: existing?.isActive ?? true,
       onSave: (result) async {
@@ -932,6 +937,7 @@ class _MaterialsCatalogScreenState extends ConsumerState<MaterialsCatalogScreen>
                 ? 'Material reciclable estándar'
                 : result.description,
             defaultShrinkagePct: result.defaultShrinkagePct,
+            salePricePerKgCents: (result.salePricePerKg * 100).round(),
             classificationLabel: result.classificationLabel,
             updatedAt: DateTime.now(),
           ),

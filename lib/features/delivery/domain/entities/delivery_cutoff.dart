@@ -52,6 +52,7 @@ class DeliveryPackageRecord {
   final int netWeightGrams;
   final int shrinkagePctBasisPoints; // Siempre 0 en entregas limpias MVP v1.0
   final int referencePricePerKgCents; // Precio de referencia exacto en centavos/kg
+  final int salePricePerKgCents; // Precio de venta exacto en centavos/kg (fotografía histórica)
   final String notes;
   final DateTime createdAt;
 
@@ -66,13 +67,14 @@ class DeliveryPackageRecord {
     required this.netWeightGrams,
     this.shrinkagePctBasisPoints = 0,
     required this.referencePricePerKgCents,
+    int? salePricePerKgCents,
     this.notes = '',
     required this.createdAt,
-  });
+  }) : salePricePerKgCents = salePricePerKgCents ?? referencePricePerKgCents;
 
-  /// Importe de referencia exacto en centavos (`rounding = none`, sin redondeo comercial).
+  /// Importe de venta exacto en centavos (`rounding = none`, sin redondeo comercial).
   int get estimatedValueCents =>
-      ((netWeightGrams * referencePricePerKgCents) / 1000).round();
+      ((netWeightGrams * salePricePerKgCents) / 1000).round();
 
   double get netWeightKg => netWeightGrams / 1000.0;
 
@@ -87,6 +89,7 @@ class DeliveryPackageRecord {
         'net_weight_grams': netWeightGrams,
         'shrinkage_pct_basis_points': shrinkagePctBasisPoints,
         'reference_price_per_kg_cents': referencePricePerKgCents,
+        'sale_price_per_kg_cents': salePricePerKgCents,
         'notes': notes,
         'created_at': createdAt.toIso8601String(),
       };
@@ -105,6 +108,8 @@ class DeliveryPackageRecord {
           (json['shrinkage_pct_basis_points'] as num?)?.toInt() ?? 0,
       referencePricePerKgCents:
           (json['reference_price_per_kg_cents'] as num?)?.toInt() ?? 0,
+      salePricePerKgCents:
+          (json['sale_price_per_kg_cents'] as num?)?.toInt(),
       notes: json['notes'] as String? ?? '',
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ??
           DateTime.now(),

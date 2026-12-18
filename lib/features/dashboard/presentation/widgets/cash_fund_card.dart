@@ -12,9 +12,9 @@ class CashFundCard extends StatelessWidget {
   const CashFundCard({
     super.key,
     required this.availableFundCents,
-    this.statusBadgeLabel = 'CAJA ACTIVA • TURNO MAÑANA',
-    this.shiftLabel = 'Fondo Completo',
-    this.closingLabel = 'Cierre estimado: 18:00 hrs',
+    this.statusBadgeLabel = 'CAJA ACTIVA',
+    this.shiftLabel = 'Sin Fondo',
+    this.closingLabel = 'Corte manual diario',
     this.onArqueoTap,
   });
 

@@ -31,6 +31,8 @@ class CatalogMaterials extends Table {
   TextColumn get iconName => text().nullable()();
   RealColumn get defaultShrinkagePct =>
       real().withDefault(const Constant(0.0))();
+  IntColumn get salePricePerKgCents =>
+      integer().withDefault(const Constant(0))();
   BoolColumn get isActive => boolean().withDefault(const Constant(true))();
   TextColumn get createdAt => text()();
   TextColumn get updatedAt => text()();
@@ -311,6 +313,8 @@ class DeliveryPackages extends Table {
   IntColumn get shrinkagePctBasisPoints =>
       integer().withDefault(const Constant(0))();
   IntColumn get referencePricePerKgCents =>
+      integer().withDefault(const Constant(0))();
+  IntColumn get salePricePerKgCents =>
       integer().withDefault(const Constant(0))();
   TextColumn get notes => text().nullable()();
   TextColumn get createdAt => text()();

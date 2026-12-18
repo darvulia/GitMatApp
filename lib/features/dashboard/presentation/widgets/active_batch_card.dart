@@ -12,11 +12,11 @@ class ActiveBatchCard extends StatelessWidget {
 
   const ActiveBatchCard({
     super.key,
-    this.cutoffTitle = 'Corte #C-085 (Fundición)',
-    this.statusLabel = 'En Acopio',
-    this.totalAccumulatedCents = 4291000,
-    this.classifiedWeightGrams = 6840000,
-    this.classifiedPercent = 82,
+    this.cutoffTitle = 'Sin corte activo',
+    this.statusLabel = 'Sin Lote',
+    this.totalAccumulatedCents = 0,
+    this.classifiedWeightGrams = 0,
+    this.classifiedPercent = 0,
     this.onGenerateCorteTap,
   });
 

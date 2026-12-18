@@ -96,13 +96,9 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
     final loadedCutoffs = await repo.getDeliveryCutoffs();
     final dbBuyers = await repo.getBuyers();
     final dbMaterials = await repo.getCatalogMaterials();
-    final priceLists = await repo.getPriceLists();
-    final defaultPrices = priceLists
-            .where((p) => p.list.isDefault && p.list.isActive)
-            .firstOrNull
-            ?.pricesPerKgCents ??
-        const <String, int>{};
 
+    // En cortes de entrega se usa estrictamente el precio de venta del catálogo (`salePricePerKgCents`),
+    // nunca el precio de compra (si es 0, el modal exige capturarlo manualmente).
     final dynamicOptions = dbMaterials.map((m) {
       final lower = m.name.toLowerCase();
       final symbol = lower.contains('cobre')
@@ -119,7 +115,7 @@ class _DeliveryCutoffsScreenState extends ConsumerState<DeliveryCutoffsScreen> {
         name: m.name,
         symbol: symbol,
         classification: m.qualityLabel ?? 'Limpio',
-        pricePerKgCents: defaultPrices[m.id] ?? 1000,
+        pricePerKgCents: m.salePricePerKgCents,
       );
     }).toList();
 

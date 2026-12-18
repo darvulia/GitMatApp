@@ -3,7 +3,7 @@ class AppConstants {
 
   // Nombre de la base de datos local
   static const String dbName = 'matapp.db';
-  static const int dbVersion = 4;
+  static const int dbVersion = 5;
 
   // Nombre de la app
   static const String appName = 'MatApp';
