@@ -11,8 +11,7 @@ import '../../../../core/utils/number_formatter.dart';
 import '../../../../core/widgets/floating_nav_bar.dart';
 import '../../../../core/database/mvp_repository.dart';
 import '../../../dashboard/presentation/widgets/operator_header.dart';
-import '../../../purchases/domain/entities/purchase_item.dart';
-import '../../../purchases/presentation/providers/purchases_provider.dart';
+import '../../../purchases/data/repositories/purchase_tickets_repository.dart';
 import '../../../purchases/presentation/screens/new_purchase_screen.dart';
 import '../../domain/entities/cash_register_models.dart';
 import '../widgets/finance_modals.dart';
@@ -222,35 +221,14 @@ class _FinanceControlScreenState extends ConsumerState<FinanceControlScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final purchasesAsync = ref.watch(purchasesListStreamProvider);
-    final purchases = purchasesAsync.valueOrNull ?? const <PurchaseItem>[];
+    final paidTicketsAsync = ref.watch(paidPurchaseTicketsStreamProvider);
+    final paidTickets =
+        paidTicketsAsync.valueOrNull ?? const <PurchaseTicketAggregate>[];
 
-    // Convertir compras pagadas (PAID) en egresos OUTFLOW vinculados sin duplicar
-    final purchaseMovements = purchases.asMap().entries.map((entry) {
-      final idx = entry.key;
-      final item = entry.value;
-      final cents = (item.totalCost * 100).round();
-      final folio = 'CMP-${(purchases.length - idx).toString().padLeft(3, '0')}';
-      return CashMovementRecord(
-        id: 'pur-${item.id}',
-        folio: folio,
-        direction: CashMovementDirection.outflow,
-        amountCents: cents > 0 ? cents : 1,
-        paymentMethod: CashPaymentMethod.cash,
-        category: 'Compra Metal',
-        title: 'Compra ${item.materialType.displayName}',
-        description:
-            '${item.supplierName ?? 'Vendedor general'} • ${NumberFormatter.formatNumber(item.netQuantity)} kg • ${NumberFormatter.formatCurrency(item.unitPrice)}/kg',
-        referenceType: 'PURCHASE_TICKET',
-        referenceId: item.id?.toString(),
-        createdAt: item.createdAt ?? item.purchaseDate,
-      );
-    }).toList();
-
-    final allMovements = <CashMovementRecord>[
-      ...purchaseMovements,
-      ..._manualMovements,
-    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    // `cash_movements` es la única fuente de verdad (ya incluye PURCHASE_TICKET,
+    // reversiones PURCHASE_TICKET_CANCEL y movimientos manuales sin duplicar).
+    final allMovements = List<CashMovementRecord>.from(_manualMovements)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     final int totalInflowsCents = allMovements
         .where((m) => m.direction == CashMovementDirection.inflow)
@@ -258,13 +236,12 @@ class _FinanceControlScreenState extends ConsumerState<FinanceControlScreen> {
     final int totalOutflowsCents = allMovements
         .where((m) => m.direction == CashMovementDirection.outflow)
         .fold<int>(0, (sum, m) => sum + m.amountCents);
-    final int purchasesOutflowCents = purchaseMovements.fold<int>(
+    final int purchasesOutflowCents = allMovements
+        .where((m) => m.isPurchaseOutflow)
+        .fold<int>(0, (sum, m) => sum + m.amountCents);
+    final int totalMetalGrams = paidTickets.fold<int>(
       0,
-      (sum, m) => sum + m.amountCents,
-    );
-    final int totalMetalGrams = purchases.fold<int>(
-      0,
-      (sum, p) => sum + (p.netQuantity * 1000).round(),
+      (sum, agg) => sum + agg.ticket.totalNetWeightGrams,
     );
 
     final int expectedBalanceCents = CashRegisterDomain.computeExpectedBalanceCents(

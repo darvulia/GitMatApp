@@ -62,9 +62,12 @@ class CashRepository {
             direction: CashMovementDirection.fromCode(r.direction),
             amountCents: r.amountCents,
             paymentMethod: CashPaymentMethod.fromCode(r.paymentMethod),
-            category: r.referenceType == 'MANUAL_INFLOW'
-                ? 'Ingreso / Refuerzo'
-                : 'Gasto Operativo',
+            category: switch (r.referenceType) {
+              'MANUAL_INFLOW' => 'Ingreso / Refuerzo',
+              'PURCHASE_TICKET' => 'Compra Metal',
+              'PURCHASE_TICKET_CANCEL' => 'Reversión Compra',
+              _ => 'Gasto Operativo',
+            },
             title: r.title,
             description: r.description,
             referenceType: r.referenceType,
