@@ -135,15 +135,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final paidTicketsAsync = ref.watch(paidPurchaseTicketsStreamProvider);
-    final recentItemsAsync = ref.watch(recentPurchaseItemsStreamProvider);
     final cashSnapshotAsync = ref.watch(_dashboardCashRegisterProvider);
     final cashMovementsAsync = ref.watch(_dashboardCashMovementsProvider);
     final activeCutoffAsync = ref.watch(_dashboardActiveCutoffProvider);
 
     final paidTickets =
         paidTicketsAsync.valueOrNull ?? const <PurchaseTicketAggregate>[];
-    final recentItems =
-        recentItemsAsync.valueOrNull ?? const <RecentPurchaseItemRecord>[];
     final cashSnapshot = cashSnapshotAsync.valueOrNull ??
         const _DashboardCashSnapshot(openingBalanceCents: 0, isOpen: true);
     final cashMovements =
@@ -194,6 +191,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final String spentSubLabel = filteredTickets.isEmpty
         ? 'Sin compras'
         : '${filteredTickets.length} ${filteredTickets.length == 1 ? 'ticket' : 'tickets'}';
+
+    // Pesajes recientes filtrados por el mismo período seleccionado (Hoy / Mes / Acopio)
+    final filteredRecentItems = <RecentPurchaseItemRecord>[
+      for (final agg in filteredTickets)
+        for (final item in agg.items)
+          RecentPurchaseItemRecord(ticket: agg.ticket, item: item),
+    ]..sort((a, b) => b.item.createdAt.compareTo(a.item.createdAt));
+    final visibleRecentItems = filteredRecentItems.take(20).toList();
 
     // Lote activo de salida (`delivery_cutoffs` con estado DRAFT)
     final _DashboardActiveBatch activeBatch;
@@ -261,7 +266,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 backgroundColor: AppColors.brandYellow,
                 onRefresh: () async {
                   ref.invalidate(paidPurchaseTicketsStreamProvider);
-                  ref.invalidate(recentPurchaseItemsStreamProvider);
                   ref.invalidate(_dashboardCashRegisterProvider);
                   ref.invalidate(_dashboardCashMovementsProvider);
                   ref.invalidate(_dashboardActiveCutoffProvider);
@@ -334,9 +338,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 6. Últimos Pesajes Registrados (Top 20 a nivel detalle `purchase_ticket_items`)
+                      // 6. Últimos Pesajes Registrados (filtrados por período, Top 20)
                       RecentWeighingsSection(
-                        items: recentItems,
+                        items: visibleRecentItems,
                         onViewHistory: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
